@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useLocation } from "react-router-dom";
 import { Eye, EyeOff } from "lucide-react";
 import { Header } from "../../components/Header.tsx";
 import { NotificationCard } from "../../components/cards/NotificationCard.tsx";
@@ -11,6 +11,7 @@ import { ApiError } from "../../services/error.ts";
 export const AdminEditPage = () => {
     const navigate = useNavigate();
     const fileInputRef = useRef<HTMLInputElement>(null);
+    const location = useLocation();
     const [admin, setAdmin] = useState<Partial<User>>({ role: "admin" });
     const [username, setUsername] = useState("");
     const [email, setEmail] = useState("");
@@ -27,6 +28,7 @@ export const AdminEditPage = () => {
     const [hiddenFields, setHiddenFields] = useState({ current: true, password: true, confirm: true });
     const [lockedUntil, setLockedUntil] = useState<string | null>(null);
     const [lockSeconds, setLockSeconds] = useState(0);
+    const [notify, setNotify] = useState(!!location.state?.notify);
     
     useEffect(() => {
         window.scrollTo({ top: 0, left: 0 });
@@ -214,6 +216,7 @@ export const AdminEditPage = () => {
                 </form>
             </main>
             {showNotification && <NotificationCard title={notificationMessage.title} message={notificationMessage.message} onClose={() => setShowNotification(false)} />}
+            {notify && <NotificationCard title="Success" message="Password changed successfully!" onClose={() => setNotify(false)} />}
             {pendingFile && <ImageCropModal file={pendingFile} onConfirm={handleCropConfirm} onClose={() => setPendingFile(null)} />}
         </div>
     );

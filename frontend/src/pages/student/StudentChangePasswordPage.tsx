@@ -6,6 +6,7 @@ import { Input } from "../../components/Input/Input.tsx";
 import { ApiError } from "../../services/error.ts";
 import { useUpdate } from "../../hooks/useUpdate.ts";
 import { type User } from "../../services/users.ts";
+import { NotificationCard } from "../../components/cards/NotificationCard.tsx";
 
 
 export const StudentChangePasswordPage = () => {
@@ -15,6 +16,7 @@ export const StudentChangePasswordPage = () => {
     const navigate = useNavigate();
     const location = useLocation();
     const student = location.state?.user as User | undefined;
+    const [notify, setNotify] = useState(!!location.state?.notify);
     const { useChangePassword, useGetPasswordChangeStatus } = useUpdate();
     const [currentPassword, setCurrentPassword] = useState("");
     const [password, setPassword] = useState("");
@@ -121,6 +123,7 @@ export const StudentChangePasswordPage = () => {
                     </form>
                 </div>
             </div>
+            {notify && <NotificationCard title="Success" message="Password changed successfully!" onClose={() => setNotify(false)} />}
         </div>
     );
 };

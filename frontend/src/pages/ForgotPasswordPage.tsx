@@ -3,9 +3,9 @@ import { useUpdate } from "../hooks/useUpdate.ts";
 import { Input } from "../components/Input/Input.tsx";
 import { useNavigate, useLocation } from "react-router-dom";
 import { ApiError } from "../services/error.ts";
-import icp from "../assets/icp.png";
 import { CircleAlert, Eye, EyeOff } from "lucide-react";
 import { Header } from "../components/Header.tsx";
+import icp from "../assets/icp.png";
 
 export const ForgotPasswordPage = () => {
     useEffect(() => {
@@ -321,6 +321,10 @@ export const ForgotPasswordPage = () => {
             if (responseData?.message === "Password reset successfully") {
                 setStep3Completed(true);
                 
+                if (isFromProfile) {
+                    navigate(isAdmin ? "/admin-edit" : "/student-change-password", { state: { notify: true } });
+                    return;
+                }
                 navigate(isAdmin ? "/admin-login" : "/student-login", { state: { notify: true } });
             }
         }
