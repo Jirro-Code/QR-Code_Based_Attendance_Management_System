@@ -41,8 +41,12 @@ export const RegisterStudent = () => {
     const fileInputRef = useRef<HTMLInputElement>(null);
     
     const handleChange = (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => {
-        setConfirmPassword(e.target.name === "confirmPassword" ? e.target.value : confirmPassword);
-        setStudentData((current) => ({...current, [e.target.name]: e.target.value}));
+        const value = e.target.name === "studentSection" ? e.target.value.replace(/\s+/g, "") : e.target.value;
+        setConfirmPassword(e.target.name === "confirmPassword" ? value : confirmPassword);
+        setStudentData((current) => ({...current, [e.target.name]: value}));
+        if (e.target.name === "studentSection" && error.includes("Section")) {
+            setError("");
+        }
     }
     
     const handleFileSelected = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -105,7 +109,13 @@ export const RegisterStudent = () => {
                 window.scrollTo({ top: 0, left: 0, behavior: 'smooth' });
                 return;
             }
-            await useRegister({ form: studentData, setError, setShowNotification, setNotificationMessage});
+            const studentSection = studentData.studentSection.replace(/\s+/g, "").trim();
+            if (!/^12-\d+$/.test(studentSection)) {
+                setError("Section must follow the format 12-# (for example, 12-12).");
+                window.scrollTo({ top: 0, left: 0, behavior: 'smooth' });
+                return;
+            }
+            await useRegister({ form: { ...studentData, studentSection }, setError, setShowNotification, setNotificationMessage});
             setStudentData({
                 role: "user",
                 profilePicture: null,
@@ -202,7 +212,7 @@ export const RegisterStudent = () => {
                                 placeholder="Select strand"
                                 options={["ICT", "HRCTO", "GAS", "HUMSS", "ABM", "STEM", "AAD"]}
                             />
-                            <Input label="Section" id="studentSection" type="text" placeholder="Section" onChange={handleChange} name="studentSection" value={studentData.studentSection} />
+                            <Input label="Section" id="studentSection" type="text" placeholder="Section" onChange={handleChange} name="studentSection" value={studentData.studentSection} error={error?.includes("Section") ? error : undefined} />
                             <div className="relative">
                                 <Input label="Password" id="studentPassword" type={isHidden ? "password" : "text"} placeholder="Password" onChange={handleChange} name="password" value={studentData.password} error={error?.includes("Passwords") || error?.includes("Password") ? error : undefined} />
                                 <button type="button" onClick={() => setIsHidden(!isHidden)} className="absolute right-3 top-9 text-gray-500 hover:text-gray-600 focus:outline-none bg-none">

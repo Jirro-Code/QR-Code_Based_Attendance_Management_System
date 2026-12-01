@@ -60,11 +60,12 @@ export const UpdateUserCard = ({ student, onUpdated, setShowNotification, onSetN
     }, [student.id, student.profilePictureUrl]);
     
     const handleFormChange = (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => {
-        setFormData((current) => ({...current, [e.target.name]: e.target.value}));
+        const value = e.target.name === "studentSection" ? e.target.value.replace(/\s+/g, "") : e.target.value;
+        setFormData((current) => ({...current, [e.target.name]: value}));
         setError(""); 
         
         if (e.target.name === "confirmPassword") {
-            setConfirmPassword(e.target.value);
+            setConfirmPassword(value);
         }
     }
     
@@ -132,10 +133,20 @@ export const UpdateUserCard = ({ student, onUpdated, setShowNotification, onSetN
                 return;
             }
             
+            const studentSection = data.studentSection?.replace(/\s+/g, "").trim();
+            if (studentSection && !/^12-\d+$/.test(studentSection)) {
+                useScrollToTopOverflow(updateCardRef);
+                setError("Section must follow the format 12-# (for example, 12-12).");
+                return;
+            }
+            
             setError("");
             const filteredData = Object.fromEntries(
                 Object.entries(data).filter(([, value]) => value !== undefined && value !== null && String(value).trim() !== "")
             ) as Partial<User>;
+            if (studentSection) {
+                filteredData.studentSection = studentSection;
+            }
             
             const updatedUser = await useUpdateUser({ ...filteredData, id: student.id! } as User, setError);
             
@@ -219,7 +230,7 @@ export const UpdateUserCard = ({ student, onUpdated, setShowNotification, onSetN
                                     "AAD"
                                 ]}
                             />
-                            <Input label="Section" id="studentSection" type="text" placeholder="Section" onChange={handleFormChange} name="studentSection" value={formData.studentSection ?? ""} isRequired={false} />
+                            <Input label="Section" id="studentSection" type="text" placeholder="Section" onChange={handleFormChange} name="studentSection" value={formData.studentSection ?? ""} isRequired={false} error={error?.includes("Section") ? error : undefined} />
                             <div className="relative">
                                 <Input label="Password" id="studentPassword" type={isHidden ? "password" : "text" } placeholder="Password" onChange={handleFormChange} name="password" value={formData.password ?? ""} isRequired={false} error={error?.includes("password") || error?.includes("Passwords") || error?.includes("Password") ? error : undefined} />
                                 <button type="button" onClick={() => setIsHidden(!isHidden)} className="absolute right-3 top-9 text-gray-500 hover:text-gray-600 focus:outline-none bg-none">
