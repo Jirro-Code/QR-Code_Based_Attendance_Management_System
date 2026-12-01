@@ -4,6 +4,23 @@ const API_BASE_URL = "https://attendscan-api-dff6e5hzd0gwhzb7.southeastasia-01.a
 //const API_BASE_URL = "https://localhost:3000/api";
 let redirectingAfterUnauthorized = false;
 
+const unauthorizedLogoutExemptPaths = [
+    "/auth/login",
+    "/auth/logout",
+    "/auth/register",
+    "/auth/forgotPassword",
+    "/auth/verifyOtp",
+    "/auth/otpStatus",
+    "/users/change-password",
+    "/users/change-password/verify",
+    "/users/update-password/",
+];
+
+const shouldSkipUnauthorizedLogout = (path: string) =>
+    unauthorizedLogoutExemptPaths.some((exemptPath) =>
+        exemptPath.endsWith("/") ? path.startsWith(exemptPath) : path === exemptPath
+    );
+
 const handleUnauthorized = () => {
     if (redirectingAfterUnauthorized || window.location.pathname.endsWith("-login")) return;
     redirectingAfterUnauthorized = true;
@@ -31,7 +48,7 @@ export const apiFetch = async (path: string, init: RequestInit = {}) => {
     });
     
     if (!response.ok) {
-        if (response.status === 401 && !path.startsWith("/auth/login") && !path.startsWith("/auth/logout") && !path.startsWith("/auth/forgot-password") && !path.startsWith("/auth/reset-password") && !path.startsWith("/auth/verifyOtp")) {
+        if (response.status === 401 && !shouldSkipUnauthorizedLogout(path)) {
             handleUnauthorized();
         }
         let message = "";

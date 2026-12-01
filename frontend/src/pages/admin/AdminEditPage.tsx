@@ -5,12 +5,14 @@ import { Header } from "../../components/Header.tsx";
 import { NotificationCard } from "../../components/cards/NotificationCard.tsx";
 import { ImageCropModal } from "../../components/ImageCrop.tsx";
 import { Input } from "../../components/Input/Input.tsx";
+import { useUpdate } from "../../hooks/useUpdate.ts";
 import { getPasswordChangeStatus, getProfilePictureById, getSelf, updateUser, type User } from "../../services/users.ts";
 import { ApiError } from "../../services/error.ts";
 
 export const AdminEditPage = () => {
     const navigate = useNavigate();
     const fileInputRef = useRef<HTMLInputElement>(null);
+    const { useChangePassword } = useUpdate();
     const location = useLocation();
     const [admin, setAdmin] = useState<Partial<User>>({ role: "admin" });
     const [username, setUsername] = useState("");
@@ -121,11 +123,14 @@ export const AdminEditPage = () => {
         
         setIsSubmitting(true);
         try {
+            if (password) {
+                await useChangePassword(currentPassword, password, setError);
+            }
+            
             const response = await updateUser(admin.id!, {
                 username,
                 email,
                 profilePicture,
-                ...(password ? { password, currentPassword } : {}),
             });
             setAdmin(response.user);
             setPassword("");
