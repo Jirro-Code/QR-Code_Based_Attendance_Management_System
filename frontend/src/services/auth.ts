@@ -4,49 +4,6 @@ export type LoginPayload =
     | { role: "admin"; email: string; password: string }
     | { role: "user"; studentId: string; password: string };
 
-export type StudentRegisterPayload = {
-    role: "user";
-    profilePicture: File | null;
-    username: string;
-    email: string;
-    password: string;
-    studentLRN: string;
-    studentId: string;
-    studentStrand: string;
-    studentSection: string;
-};
-
-export type AdminRegisterPayload = {
-    role: "admin";
-    profilePicture: File | null;
-    username: string;
-    email: string;
-    password: string;
-};
-
-export type RegisterPayload = StudentRegisterPayload | AdminRegisterPayload;
-
-export const register = async (data: RegisterPayload) => {
-    const formData = new FormData();
-    
-    Object.entries(data).forEach(([key, value]) => {
-        if (value !== null && value !== undefined) { 
-            if (value instanceof File) {
-                formData.append(key, value);
-            } else {
-                formData.append(key, String(value));
-            }
-        }
-    });
-    
-    
-    const response = await apiFetch("/auth/register", {
-        method: "POST",
-        body: formData
-    });
-    return response.json();
-}
-
 export const login = async (payload: LoginPayload) => {
     const request = () => apiFetch("/auth/login", {
         method: "POST",

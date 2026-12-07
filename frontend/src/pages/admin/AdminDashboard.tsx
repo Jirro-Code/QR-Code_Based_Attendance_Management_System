@@ -2,9 +2,9 @@ import { useCurrentUser } from "../../hooks/useCurrentUser.ts";
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { type User } from "../../services/users.ts";
-import { SelectionCard } from "../../components/cards/RegisterSelectionCard.tsx";
 import { Navbar } from "../../components/Navbar.tsx";
-import { UserPlus, ScanSquare, CalendarPlus2, Calendars, Users, SquareArrowOutUpRight, Folders } from 'lucide-react';
+import { ScanSquare, CalendarPlus2, Calendars, Users, SquareArrowOutUpRight, Folders, UserPlus } from 'lucide-react';
+import { SelectionCard } from "../../components/cards/SelectionCard.tsx";
 
 export const AdminDashboard = () => {
     useEffect(() => {
@@ -20,10 +20,6 @@ export const AdminDashboard = () => {
     });
     
     useCurrentUser("/admin-login", setAdminData);
-    
-    const isSelectingHandler = () => {
-        setIsSelecting(false);
-    }
     
     return (
         <div className="min-h-screen bg-slate-100">
@@ -148,11 +144,11 @@ export const AdminDashboard = () => {
                         </div>
                         
                         <h2 className="text-lg font-bold text-slate-900">
-                            Create Account
+                            Applications
                         </h2>
                         
                         <p className="mt-2 text-sm leading-6 text-slate-500">
-                            Create a new student or administrator account.
+                            Review account applications and approve or reject submissions.
                         </p>
                         
                         <div className="mt-5 text-sm font-semibold text-blue-800 transition group-hover:text-blue-900 flex items-center gap-1">
@@ -161,9 +157,10 @@ export const AdminDashboard = () => {
                     </button>
                     
                 </div>
-                
-                {isSelecting && (<SelectionCard onClose={() => isSelectingHandler()} /> )}
             </div>
+            
+            {isSelecting && <SelectionCard onClose={() => setIsSelecting(false)} />}
+        
         </div>
     );
 }

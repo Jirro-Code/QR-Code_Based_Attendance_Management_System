@@ -3,11 +3,9 @@ import { AdminLoginPage } from "./pages/admin/AdminLogin.tsx";
 import { StudentLoginPage } from "./pages/student/StudentLogin.tsx";
 import { AdminDashboard } from "./pages/admin/AdminDashboard.tsx";
 import { StudentDashboard } from "./pages/student/StudentDashboard.tsx";
-import { RegisterStudent } from "./pages/admin/create/RegisterStudent.tsx";
-import { RegisterAdmin } from "./pages/admin/create/RegisterAdmin.tsx";
 import { ManageStudents } from "./pages/admin/management/ManageStudents.tsx";
 import { ManageEvents } from "./pages/admin/management/ManageEvents.tsx";
-import { CreateEvent } from "./pages/admin/create/CreateEvent.tsx";
+import { CreateEvent } from "./pages/admin/CreateEvent.tsx";
 import { ScannerPage } from "./pages/admin/ScannerPage.tsx";
 import { ManageAttendances } from "./pages/admin/management/ManageAttendances.tsx";
 import { ArchivedStudents } from "./pages/admin/archive/ArchivedStudents.tsx";
@@ -22,6 +20,8 @@ import { AdminEditPage } from "./pages/admin/AdminEditPage.tsx";
 import { StudentChangePasswordPage } from "./pages/student/StudentChangePasswordPage.tsx";
 import { CookieConsent } from "./components/CookieConsent.tsx";
 import { ProtectedRoute } from "./components/ProtectedRoute.tsx";
+import { AdminRegistrationPage, StudentRegistrationPage } from "./pages/RegistrationPage.tsx";
+import { AdminApplicationsPage, StudentApplicationsPage } from "./pages/admin/ApplicationsPage.tsx";
 
 export const App = () => {
     return (
@@ -29,11 +29,13 @@ export const App = () => {
             <Routes>
                 <Route path="/admin-login" element={<AdminLoginPage />} />
                 <Route path="/student-login" element={<StudentLoginPage />} />
+                <Route path="/student-registration/*" element={<StudentRegistrationPage />} />
+                <Route path="/admin-registration/*" element={<AdminRegistrationPage />} />
                 <Route path="/admin-dashboard" element={<ProtectedRoute allowedRole="admin"><AdminDashboard /></ProtectedRoute>} />
                 <Route path="/admin-profile" element={<ProtectedRoute allowedRole="admin"><AdminProfilePage /></ProtectedRoute>} />
                 <Route path="/admin-edit" element={<ProtectedRoute allowedRole="admin"><AdminEditPage /></ProtectedRoute>} />
-                <Route path="/create-student" element={<ProtectedRoute allowedRole="admin"><RegisterStudent /></ProtectedRoute>} />
-                <Route path="/create-admin" element={<ProtectedRoute allowedRole="admin"><RegisterAdmin /></ProtectedRoute>} />
+                <Route path="/student-applications" element={<ProtectedRoute allowedRole="admin"><StudentApplicationsPage /></ProtectedRoute>} />
+                <Route path="/admin-applications" element={<ProtectedRoute allowedRole="admin"><AdminApplicationsPage /></ProtectedRoute>} />
                 <Route path="/manage-students" element={<ProtectedRoute allowedRole="admin"><ManageStudents /></ProtectedRoute>} />
                 <Route path="/manage-events" element={<ProtectedRoute allowedRole="admin"><ManageEvents /></ProtectedRoute>} />
                 <Route path="/create-event" element={<ProtectedRoute allowedRole="admin"><CreateEvent /></ProtectedRoute>} />

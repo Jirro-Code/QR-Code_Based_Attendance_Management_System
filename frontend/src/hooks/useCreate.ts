@@ -1,16 +1,9 @@
-import { register, logout, type RegisterPayload } from "../services/auth.ts";
+import { logout } from "../services/auth.ts";
 import { createEvent, type CreateEventData } from "../services/events.ts";
 import { markStudentPresent } from "../services/attendance.ts";
 import { ApiError } from "../services/error.ts";
 
 export const useCreate = () => {
-    
-    type useRegisterProps = {
-        form: RegisterPayload;
-        setError: React.Dispatch<React.SetStateAction<string>>;
-        setShowNotification: React.Dispatch<React.SetStateAction<boolean>>;
-        setNotificationMessage: React.Dispatch<React.SetStateAction<{ title: string; message: string}>>;
-    }
     
     type useCreateEventProps = {
         form: CreateEventData;
@@ -25,53 +18,6 @@ export const useCreate = () => {
         isLate: boolean,
         setError: (message: string) => void
     };   
-    
-    const useRegister = async ({ form, setError, setShowNotification, setNotificationMessage}: useRegisterProps) => {
-        try {
-            const data = await register(form);
-            setShowNotification(true);
-            setNotificationMessage({
-                title: "Registration Successful",
-                message: `${data.user.username} have successfully registered.`,
-            });
-        }
-        catch (e) {
-            if (e instanceof ApiError) {
-                if (e.status === 400) {
-                    const emailError = Array.isArray(e.details.details)
-                        && e.details.details.some((detail) => (
-                            typeof detail === "object"
-                            && detail !== null
-                            && "field" in detail
-                            && detail.field === "email"
-                        ));
-                    setError(emailError ? "Invalid email address." : e.message || "Invalid registration data.");
-                }
-                if (e.status === 401) {
-                    alert("Unauthorized. Please log in.");
-                    await logout("/admin-login");
-                }
-                if (e.status === 403) {
-                    setError(e.message || "Access denied. You do not have permission to perform this action.");
-                }
-                if (e.status === 409) {
-                    setError(e.message || "User already exists.");
-                }
-                if (e.status === 422) {
-                    setError(e.message || "This email address could not be verified.");
-                }
-                if (e.status >= 500) {
-                    alert("Server error. Please try again later.");
-                    setError("Server error. Please try again later.");
-                }
-                throw e;
-            }
-            alert("Something went wrong. Please try again later.");
-            setError("An error occurred during registration.");
-            console.error("Error during registration:", e);
-            throw e;
-        }
-    };
     
     const useCreateEvent = async ({form, setError, setShowNotification, setNotificationMessage}: useCreateEventProps) => {
         try {
@@ -149,5 +95,5 @@ export const useCreate = () => {
         }
     }
     
-    return { useRegister, useCreateEvent, useMarkAttendance };
+    return { useCreateEvent, useMarkAttendance };
 }
