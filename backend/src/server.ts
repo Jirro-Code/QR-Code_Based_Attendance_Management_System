@@ -4,6 +4,7 @@ import authRoute from "./routes/authRoute.ts";
 import usersRoute from "./routes/usersRoute.ts";
 import eventsRoute from "./routes/eventsRoute.ts";
 import attendanceRoute from "./routes/attendanceRoute.ts";
+import applicationsRoute from "./routes/applicationsRoute.ts";
 import morgan from "morgan";
 import helmet from "helmet";
 import cors from "cors";
@@ -15,8 +16,8 @@ app.set("trust proxy", env.TRUST_PROXY);
 //:method :status - :response-time ms swap this in production 
 app.use(morgan("dev"));
 app.use(helmet({ crossOriginResourcePolicy: { policy: "cross-origin" }}));
-app.use(cors({ credentials: true, origin: ["https://www.attendscan.app", "https://attendscan.app"], methods: ["GET", "POST", "PUT", "PATCH"], allowedHeaders: ["Content-Type", "Authorization"] }));
-//app.use(cors({ credentials: true, origin: "https://localhost:5173", methods: ["GET", "POST", "PUT", "PATCH"], allowedHeaders: ["Content-Type", "Authorization"] }));
+//app.use(cors({ credentials: true, origin: ["https://www.attendscan.app", "https://attendscan.app"], methods: ["GET", "POST", "PUT", "PATCH"], allowedHeaders: ["Content-Type", "Authorization"] }));
+app.use(cors({ credentials: true, origin: "https://localhost:5173", methods: ["GET", "POST", "PUT", "PATCH", "DELETE"], allowedHeaders: ["Content-Type", "Authorization"] }));
 app.use(express.json());
 app.use(cookieParser());
 
@@ -28,6 +29,7 @@ app.use("/api/auth", authRoute);
 app.use("/api/users", usersRoute);
 app.use("/api/events", eventsRoute);
 app.use("/api/attendance", attendanceRoute);
+app.use("/api/applications", applicationsRoute);
 
 
 export default app;

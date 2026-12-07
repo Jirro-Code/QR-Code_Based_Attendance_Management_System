@@ -1,5 +1,5 @@
-import { pgTable, uuid, varchar, text, timestamp, date, boolean, integer, unique, pgEnum, index} from "drizzle-orm/pg-core";
-import { relations} from "drizzle-orm";
+import { pgTable, uuid, varchar, text, timestamp, date, boolean, integer, unique, uniqueIndex, pgEnum, index} from "drizzle-orm/pg-core";
+import { relations, sql} from "drizzle-orm";
 import { createInsertSchema, createSelectSchema } from "drizzle-zod";
 import z from "zod";
 
@@ -8,6 +8,7 @@ const userStrandEnum = ["ICT", "HRCTO", "GAS", "HUMSS", "ABM", "STEM", "AAD"] as
 
 export const userRoles = pgEnum("role", roleEnum);
 export const userStrands = pgEnum("student_strand", userStrandEnum);
+export const applicationStatuses = pgEnum("application_status", ["pending", "approved", "rejected"]);
 export const securityAction = pgEnum("security_action", ["login", "change_password", "otp"]);
 export const securityResult = pgEnum("security_result", ["success", "failure", "blocked"]);
 export const userRoleSchema = z.enum(roleEnum, "Invalid user role");
@@ -18,6 +19,7 @@ export const users = pgTable("users", {
     id: uuid("id").primaryKey().defaultRandom(),
     profilePictureUrl: varchar("profile_picture_url", { length: 500 }).unique(),
     username: varchar("username", { length: 255 }).notNull(),
+    adminUsername: varchar("admin_username", { length: 255 }),
     email: varchar("email", { length: 255 }).notNull().unique(),
     password: varchar("password", { length: 255 }).notNull(),
     role: userRoles().notNull(),
@@ -37,7 +39,58 @@ export const users = pgTable("users", {
     loginLastFailedAt: timestamp("login_last_failed_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
-});
+}, (table) => [
+    uniqueIndex("users_admin_username_lower_unique").on(sql`lower(${table.adminUsername})`),
+]);
+
+export const studentApplications = pgTable("student_applications", {
+    id: uuid("id").primaryKey().defaultRandom(),
+    completeName: varchar("complete_name", { length: 255 }).notNull(),
+    email: varchar("email", { length: 255 }).notNull(),
+    password: varchar("password", { length: 255 }).notNull(),
+    studentId: varchar("student_id", { length: 13 }).notNull(),
+    studentLRN: varchar("student_LRN", { length: 12 }).notNull(),
+    studentStrand: userStrands().notNull(),
+    studentSection: varchar("student_section", { length: 255 }).notNull(),
+    profilePictureUrl: varchar("profile_picture_url", { length: 500 }).unique(),
+    idPictureUrl: varchar("id_picture_url", { length: 500 }).notNull().unique(),
+    status: applicationStatuses().notNull().default("pending"),
+    rejectionReason: text("rejection_reason"),
+    reviewedBy: uuid("reviewed_by").references(() => users.id, { onDelete: "set null" }),
+    reviewedAt: timestamp("reviewed_at", { withTimezone: true }),
+    rejectedAt: timestamp("rejected_at", { withTimezone: true }),
+    rejectionEmailStatus: varchar("rejection_email_status", { length: 16 }).notNull().default("not_sent"),
+    rejectionEmailSentAt: timestamp("rejection_email_sent_at", { withTimezone: true }),
+    rejectionEmailLastAttemptAt: timestamp("rejection_email_last_attempt_at", { withTimezone: true }),
+    rejectionEmailAttempts: integer("rejection_email_attempts").notNull().default(0),
+    rejectionEmailLastError: text("rejection_email_last_error"),
+    submittedAt: timestamp("submitted_at", { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [
+    index("student_applications_status_submitted_idx").on(table.status, table.submittedAt),
+]);
+
+export const adminApplications = pgTable("admin_applications", {
+    id: uuid("id").primaryKey().defaultRandom(),
+    completeName: varchar("complete_name", { length: 255 }).notNull(),
+    username: varchar("username", { length: 255 }).notNull(),
+    email: varchar("email", { length: 255 }).notNull(),
+    password: varchar("password", { length: 255 }).notNull(),
+    profilePictureUrl: varchar("profile_picture_url", { length: 500 }).unique(),
+    idPictureUrl: varchar("id_picture_url", { length: 500 }).notNull().unique(),
+    status: applicationStatuses().notNull().default("pending"),
+    rejectionReason: text("rejection_reason"),
+    reviewedBy: uuid("reviewed_by").references(() => users.id, { onDelete: "set null" }),
+    reviewedAt: timestamp("reviewed_at", { withTimezone: true }),
+    rejectedAt: timestamp("rejected_at", { withTimezone: true }),
+    rejectionEmailStatus: varchar("rejection_email_status", { length: 16 }).notNull().default("not_sent"),
+    rejectionEmailSentAt: timestamp("rejection_email_sent_at", { withTimezone: true }),
+    rejectionEmailLastAttemptAt: timestamp("rejection_email_last_attempt_at", { withTimezone: true }),
+    rejectionEmailAttempts: integer("rejection_email_attempts").notNull().default(0),
+    rejectionEmailLastError: text("rejection_email_last_error"),
+    submittedAt: timestamp("submitted_at", { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [
+    index("admin_applications_status_submitted_idx").on(table.status, table.submittedAt),
+]);
 
 
 export const passwordResetOTP = pgTable("password_reset_otp", {

@@ -1,10 +1,9 @@
 import { users, passwordResetOTP} from "../db/schema.ts";
 import { db } from "../db/connections.ts";
-import { comparePassword, hashPassword } from "../utils/password.ts";
-import { sendPasswordResetOTP, sendAccountCreationEmail } from "../services/email.ts";
+import { comparePassword } from "../utils/password.ts";
+import { sendPasswordResetOTP } from "../services/email.ts";
 import { generatePasswordResetOTP, hashPasswordResetOTP, verifyPasswordResetOTP} from "../utils/otp.ts";
 import { generateToken } from "../utils/jwt.ts";
-import { uploadProfilePicture } from "../services/azureBlob.ts";
 import { type Request, type Response} from "express";
 import { type AuthenticatedRequest } from "../middlewares/authToken.ts";
 import { and, eq } from "drizzle-orm";
@@ -38,88 +37,6 @@ const getLoginAndOTPLockMinutes = (attempts: number) => new Map([
 ]).get(attempts) ?? 0;
 
 const hasValidDeviceCookie = (req: Request) => typeof req.cookies?.device_id === "string" && /^[a-f0-9]{64}$/.test(req.cookies.device_id);
-
-export const registerUser = async (req: Request, res: Response) => {
-    try{
-        
-        const profilePicture = req.file; 
-        
-        if(req.body.role === "user" && (req.body.studentId === undefined || req.body.studentLRN === undefined || req.body.studentStrand === undefined || req.body.studentSection === undefined)){
-            console.error("Missing required fields for user role:", req.body);
-            return res.status(400).json({message: "Missing required fields for user role"});
-        }
-        
-        const [emailConflict, studentIdConflict, studentLRNConflict] = await Promise.all([
-            db.query.users.findFirst({
-                where: eq(users.email, req.body.email),
-            }),
-            req.body.role === "user"
-                ? db.query.users.findFirst({
-                    where: eq(users.studentId, req.body.studentId!),
-                })
-                : null,
-            req.body.role === "user"
-                ? db.query.users.findFirst({
-                    where: eq(users.studentLRN, req.body.studentLRN!),
-                })
-                : null,
-        ]);
-        
-        const duplicateFields: string[] = [];
-        if (emailConflict) duplicateFields.push("email");
-        if (studentIdConflict) duplicateFields.push("studentId");
-        if (studentLRNConflict) duplicateFields.push("studentLRN");
-        
-        if (duplicateFields.length > 0) {
-            console.error("Duplicate data found for:", duplicateFields);
-            return res.status(409).json({
-                message: `Duplicate data found for: ${duplicateFields.join(", ")}`,
-                duplicateFields,
-            });
-        }
-        
-        let profilePictureUrl: string | null = null;
-        
-        if (profilePicture) {
-            profilePictureUrl = await uploadProfilePicture(profilePicture);
-        }
-        
-        try {
-            const result = await sendAccountCreationEmail(req.body.email, req.body.password, req.body.role === "user", req.body.studentId);
-            
-            if(result.rejected.includes(req.body.email)){
-                console.error("Failed to send account creation email to:", req.body.email);
-                return res.status(422).json({message: "This email address could not be verified.", field: "email"});
-            }
-        }
-        catch (e) {
-            console.error("Error sending account creation email:", e);
-            return res.status(500).json({message: "Failed to verify the email address."});
-        }
-        
-        const hashedPassword = await hashPassword(req.body.password);
-        
-        const [newUser] = await db
-        .insert(users)
-        .values({
-            ...req.body,
-            password: hashedPassword,
-            profilePictureUrl: profilePictureUrl
-        }).returning({
-            profilePictureUrl: users.profilePictureUrl,
-            id: users.id,
-            username: users.username,
-            email: users.email,
-            role: users.role
-        });
-        
-        res.status(201).json({message: "User registered successfully", user: newUser});
-    }
-    catch (e) {
-        console.error("Error registering user:", e);
-        res.status(500).json({message: "Internal server error"});
-    }
-}
 
 export const loginUser = async (req: Request, res: Response) => {
     try{
@@ -160,9 +77,6 @@ export const loginUser = async (req: Request, res: Response) => {
             attempts: user.loginLastFailedAt && now.getTime() - user.loginLastFailedAt.getTime() < LOGIN_OTP_ATTEMPT_RESET_AFTER_MS
                 ? user.loginFailedAttempts : 0,
         };
-        
-        
-        
         
         if (usesLegacyAccountLockout && user.loginLockedUntil && user.loginLockedUntil > now) {
             return res.status(423).json({

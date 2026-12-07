@@ -31,6 +31,55 @@ export const uploadProfilePicture = async (file: Express.Multer.File) => {
     return blobName;
 };
 
+const uploadApplicationPicture = async (file: Express.Multer.File, type: "profile" | "id") => {
+    const extensionByMimeType: Record<string, string> = {
+        "image/jpeg": "jpg",
+        "image/png": "png",
+        "image/webp": "webp",
+    };
+    const extension = extensionByMimeType[file.mimetype];
+    if (!extension) throw new Error("Unsupported application image type");
+
+    const blobName = `applications/${type}/${randomUUID()}.${extension}`;
+    await containerClient.getBlockBlobClient(blobName).uploadData(file.buffer, {
+        blobHTTPHeaders: { blobContentType: file.mimetype },
+    });
+    return blobName;
+};
+
+export const uploadApplicationProfilePicture = (file: Express.Multer.File) =>
+    uploadApplicationPicture(file, "profile");
+
+export const uploadApplicationIdPicture = (file: Express.Multer.File) =>
+    uploadApplicationPicture(file, "id");
+
+const deleteApplicationPicture = async (blobName: string, type: "profile" | "id") => {
+    const validName = type === "profile"
+        ? /^applications\/profile\/[0-9a-f-]{36}\.(jpg|png|webp)$/i.test(blobName)
+        : /^applications\/(?:id\/)?[0-9a-f-]{36}\.(jpg|png|webp)$/i.test(blobName);
+    if (!validName) throw new Error(`Refusing to delete a blob outside the application ${type} picture namespace.`);
+    const blobClient = containerClient.getBlockBlobClient(blobName);
+    let lastError: unknown;
+
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+        try {
+            await blobClient.deleteIfExists();
+            return;
+        } catch (error) {
+            lastError = error;
+            if (attempt < 2) await new Promise((resolve) => setTimeout(resolve, 200 * 2 ** attempt));
+        }
+    }
+
+    throw lastError;
+};
+
+export const deleteApplicationProfilePicture = (blobName: string) =>
+    deleteApplicationPicture(blobName, "profile");
+
+export const deleteApplicationIdPicture = (blobName: string) =>
+    deleteApplicationPicture(blobName, "id");
+
 export const updateProfilePicture = async (blobName: string, file: Express.Multer.File) => {
     const blockBlobClient = containerClient.getBlockBlobClient(blobName);
     

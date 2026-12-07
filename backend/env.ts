@@ -30,7 +30,7 @@ else if (isTesting) {
     process.env.SMTP_FROM ||= "test@example.com";
 }
 
-const SENSITIVE_KEYS = [`DATABASE_URL`, `JWT_SECRET`, "AZURE_STORAGE_CONNECTION_STRING", "AZURE_STORAGE_ACCOUNT_KEY", "SMTP_API_KEY"];
+const SENSITIVE_KEYS = [`DATABASE_URL`, `JWT_SECRET`, "AZURE_STORAGE_CONNECTION_STRING", "AZURE_STORAGE_ACCOUNT_KEY", "SMTP_API_KEY", "RESEND_API_KEY"];
 
 const envSchema = z.object({
     NODE_ENV: z.enum([`production`, `development`, `test`]).default(`development`),
@@ -53,6 +53,8 @@ const envSchema = z.object({
     SMTP_USER: z.string().min(1),
     SMTP_API_KEY: z.string().min(1),
     SMTP_FROM: z.string().min(1),
+    RESEND_API_KEY: z.string().min(1).optional(),
+    RESEND_FROM: z.string().min(1).optional(),
 });
 
 export type Env = z.infer<typeof envSchema>;

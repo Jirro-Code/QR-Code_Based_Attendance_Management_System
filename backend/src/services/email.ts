@@ -31,28 +31,6 @@ export const sendPasswordResetOTP = async (email: string, otp: string) => {
     });
 };
 
-export const sendAccountCreationEmail = async (email: string, password: string, isStudent: boolean, studentId?: string) => {
-    return await transporter.sendMail({
-        from: env.SMTP_FROM,
-        to: email,
-        subject: "AttendScan Account Created",
-        text: `Your AttendScan account has been created. Your password is ${password}.`,
-        html: `
-            <h2>AttendScan Account Created</h2>
-            
-            <p>Your account has been created successfully.</p>
-            
-            <p>Your login credentials are:</p>
-            
-            ${isStudent ? `<p><strong>Student ID:</strong> ${studentId}</p>` : `<p><strong>Email:</strong> ${email}</p>`}
-            <p><strong>Password:</strong> ${password}</p>
-            
-            ${isStudent ? `<p>You can log in at <a href="https://www.attendscan.app/student-login">https://www.attendscan.app/student-login</a></p>` : `<p>You can log in at <a href="https://www.attendscan.app/admin-login">https://www.attendscan.app/admin-login</a></p>`}
-            <p>If you have any questions, please contact the administrator.</p>
-        `,
-    });
-};
-
 export const sendEmailUpdateEmail = async (email: string, name: string) => {
     return await transporter.sendMail({
         from: env.SMTP_FROM,
@@ -64,5 +42,68 @@ export const sendEmailUpdateEmail = async (email: string, name: string) => {
             <p>Dear ${name},</p>
             <p>Your AttendScan account email address has been updated successfully.</p>
         `,
+    });
+};
+
+const escapeHtml = (value: string) => value
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("'", "&#39;");
+
+export const sendApplicationRejectionEmail = async (
+    email: string,
+    applicantName: string,
+    applicationType: "Student" | "Admin",
+    reason: string,
+) => {
+    const safeName = escapeHtml(applicantName);
+    const safeReason = escapeHtml(reason);
+    const text = [
+        `Hello ${applicantName},`,
+        `Your ${applicationType.toLowerCase()} application to AttendScan was rejected.`,
+        `Reason: ${reason}`,
+        "Please correct the issue described above and submit a new application when ready.",
+        "If you need help, contact your school administrator.",
+    ].join("\n\n");
+
+    const subject = `AttendScan ${applicationType} Application Update`;
+    const html = `
+        <h2>AttendScan Application Update</h2>
+        <p>Hello ${safeName},</p>
+        <p>Your <strong>${applicationType}</strong> application status is <strong>Rejected</strong>.</p>
+        <p><strong>Reason:</strong> ${safeReason}</p>
+        <p>Please correct the issue described above and submit a new application when ready.
+        If you need help, contact your school administrator.</p>
+    `;
+
+    if (env.RESEND_API_KEY) {
+        const response = await fetch("https://api.resend.com/emails", {
+            method: "POST",
+            headers: {
+                Authorization: `Bearer ${env.RESEND_API_KEY}`,
+                "Content-Type": "application/json",
+            },
+            body: JSON.stringify({
+                from: env.RESEND_FROM ?? env.SMTP_FROM,
+                to: [email],
+                subject,
+                text,
+                html,
+            }),
+        });
+        if (!response.ok) {
+            throw new Error(`Resend email delivery failed with status ${response.status}.`);
+        }
+        return { accepted: [email], rejected: [] as string[] };
+    }
+
+    return transporter.sendMail({
+        from: env.SMTP_FROM,
+        to: email,
+        subject,
+        text,
+        html,
     });
 };

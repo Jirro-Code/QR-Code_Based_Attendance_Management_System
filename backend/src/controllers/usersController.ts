@@ -20,17 +20,12 @@ const getPasswordLockMinutes = (attempts: number) => {
 };
 
 const ATTEMPT_RESET_AFTER_MS = 4 * 24 * 60 * 60 * 1000;
+
 const hasValidDeviceCookie = (req: AuthenticatedRequest) =>
     typeof req.cookies?.device_id === "string" && /^[a-f0-9]{64}$/.test(req.cookies.device_id);
 
-const getPasswordAttemptState = (user: {
-    passwordChangeAttempts: number;
-    passwordChangeLastAttemptAt: Date | null;
-}, now: Date) => {
-    if (
-        user.passwordChangeLastAttemptAt &&
-        now.getTime() - user.passwordChangeLastAttemptAt.getTime() >= ATTEMPT_RESET_AFTER_MS
-    ) {
+const getPasswordAttemptState = (user: {passwordChangeAttempts: number; passwordChangeLastAttemptAt: Date | null;}, now: Date) => {
+    if ( user.passwordChangeLastAttemptAt && now.getTime() - user.passwordChangeLastAttemptAt.getTime() >= ATTEMPT_RESET_AFTER_MS) {
         return { attempts: 0, shouldReset: true };
     }
     return { attempts: user.passwordChangeAttempts, shouldReset: false };
