@@ -18,8 +18,12 @@ export const Header = ({ title, path }: HeaderProps) => {
         <>
             <Navbar dashPath={dashPath} profilePath={profilePath} />
             
-            <button onClick={() => navigate("/admin-dashboard")} className="mb-5 inline-flex items-center gap-2 text-sm font-medium text-slate-600 hover:text-slate-950">
-                <ArrowLeft size={17} /> Admin dashboard
+            <button
+                onClick={() => navigate(dashPath)}
+                aria-label={`Back from ${title} to ${isAdmin ? "admin" : "student"} dashboard`}
+                className="mb-5 inline-flex items-center gap-2 text-sm font-medium text-slate-600 hover:text-slate-950"
+            >
+                <ArrowLeft size={17} /> {isAdmin ? "Admin" : "Student"} dashboard
             </button>
         </>
     )

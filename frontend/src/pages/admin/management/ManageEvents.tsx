@@ -10,6 +10,7 @@ import { NotificationCard } from "../../../components/cards/NotificationCard";
 import { ViewEventCard } from "../../../components/cards/ViewCards/ViewEventCard";
 import { UpdateEventCard } from "../../../components/cards/UpdateCards/UpdateEventCard";
 import { Calendar } from "../../../components/Calendar";
+import { ManagementTable } from "../../../components/tables/ManagementTable";
 import { useEventManagement } from "../../../hooks/useEventManagement";
 import { getAllArchivedEventWithAttendance, getAllEventWithAttendance } from "../../../services/attendance";
 import { ApiError } from "../../../services/error";
@@ -183,6 +184,7 @@ export const ManageEvents = () => {
             return next;
         });
     };
+
 
     const startLongPress = (event: React.PointerEvent<HTMLTableRowElement>, id: string) => {
         if (selectionMode || (event.target as HTMLElement).closest("button, input")) return;
@@ -377,20 +379,20 @@ export const ManageEvents = () => {
                             ) : visibleEvents.length === 0 ? (
                                 <p className="p-10 text-center text-sm text-slate-500">{appliedSearch ? "No events match your search in this month." : "No events are scheduled for this month."}</p>
                             ) : (
-                                <div className="overflow-x-auto">
-                                    <table className="w-full min-w-190 text-left text-sm">
-                                        <thead className="bg-slate-50 text-xs uppercase tracking-wide text-slate-500">
-                                            <tr>
-                                                <th className="w-12 px-4 py-3">
-                                                    <input aria-label="Select all visible events" type="checkbox" checked={allVisibleSelected} onChange={() => { setSelectionMode(true); setSelectedEventIds(allVisibleSelected ? [] : visibleIds); if (allVisibleSelected) setSelectionMode(false); }} className="h-4 w-4 rounded border-slate-300 accent-slate-900" />
-                                                </th>
-                                                <th className="px-4 py-3"><button onClick={() => toggleSort("name")} className="inline-flex items-center gap-1">Event <ArrowUpDown size={13} /></button></th>
-                                                <th className="px-4 py-3"><button onClick={() => toggleSort("date")} className="inline-flex items-center gap-1">Date &amp; time (PHT) <ArrowUpDown size={13} /></button></th>
-                                                <th className="px-4 py-3"><button onClick={() => toggleSort("location")} className="inline-flex items-center gap-1">Location <ArrowUpDown size={13} /></button></th>
-                                                <th className="px-4 py-3">Actions</th>
-                                            </tr>
-                                        </thead>
-                                        <tbody className="divide-y divide-slate-100">
+                                <ManagementTable
+                                    minWidth="min-w-[900px]"
+                                    headers={
+                                        <tr className="bg-blue-900 text-left text-sm font-semibold text-gray-100">
+                                            <th className="w-12 px-4 py-3">
+                                                <input aria-label="Select all visible events" type="checkbox" checked={allVisibleSelected} onChange={() => { setSelectionMode(true); setSelectedEventIds(allVisibleSelected ? [] : visibleIds); if (allVisibleSelected) setSelectionMode(false); }} className="h-4 w-4 rounded border-slate-300 accent-slate-900" />
+                                            </th>
+                                            <th className="px-4 py-3"><button onClick={() => toggleSort("name")} className="inline-flex items-center gap-1">Event <ArrowUpDown size={13} /></button></th>
+                                            <th className="px-4 py-3"><button onClick={() => toggleSort("date")} className="inline-flex items-center gap-1">Date &amp; time (PHT) <ArrowUpDown size={13} /></button></th>
+                                            <th className="px-4 py-3"><button onClick={() => toggleSort("location")} className="inline-flex items-center gap-1">Location <ArrowUpDown size={13} /></button></th>
+                                            <th className="px-4 py-3">Actions</th>
+                                        </tr>
+                                    }
+                                >
                                             {visibleEvents.map((event) => (
                                                 <tr
                                                     key={event.id}
@@ -436,9 +438,7 @@ export const ManageEvents = () => {
                                                     </td>
                                                 </tr>
                                             ))}
-                                        </tbody>
-                                    </table>
-                                </div>
+                                </ManagementTable>
                             )}
                         </section>
                     )}
@@ -449,7 +449,7 @@ export const ManageEvents = () => {
             {locationToDelete && <LocationDeletionCard location={locationToDelete} isSubmitting={action === "delete-location"} error={error} onConfirm={() => void confirmLocationDelete()} onClose={() => { if (!isBusy) { setLocationToDelete(null); clearFeedback(); } }} />}
             {showBulkArchive && <ArchiveEventsCard count={selectedEventIds.length} isSubmitting={action === "archive"} error={error} onConfirm={() => void confirmBulkArchive()} onClose={() => { if (!isBusy) { setShowBulkArchive(false); clearFeedback(); } }} />}
             {showArchiveCard && selectedEvent && <ArchiveEventCard id={selectedEvent.id} eventName={selectedEvent.eventName} onArchived={() => { setShowArchiveCard(false); void refreshCurrentMonth(); }} setShowNotification={(show) => { if (show) setNotification({ title: "Archive successful", message: `${selectedEvent.eventName} was archived.` }); }} onSetNotif={() => undefined} onClose={() => setShowArchiveCard(false)} />}
-            {showViewCard && selectedEvent && <ViewEventCard event={selectedEvent} onUpdate={() => { setShowViewCard(false); setShowUpdateCard(true); }} onClose={() => setShowViewCard(false)} />}
+            {showViewCard && selectedEvent && <ViewEventCard event={selectedEvent} onUpdate={() => { setShowViewCard(true); setShowUpdateCard(true); }} onClose={() => setShowViewCard(false)} />}
             {showUpdateCard && selectedEvent && <UpdateEventCard event={selectedEvent} isDisabled={!attendanceRecordsLoaded || eventsWithRecords.some((event) => event.id === selectedEvent.id) || eventsWithArchivedRecords.some((event) => event.id === selectedEvent.id)} onUpdated={(updatedEvent) => void updateNotification(updatedEvent)} setShowNotification={() => undefined} onSetNotif={() => undefined} onClose={() => setShowUpdateCard(false)} />}
             {notification && <NotificationCard title={notification.title} message={notification.message} onClose={() => setNotification(null)} />}
         </div>

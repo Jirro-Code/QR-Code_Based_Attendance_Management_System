@@ -17,6 +17,11 @@ export interface User {
     isArchived: boolean;
 }
 
+export interface StudentGroup {
+    name: string;
+    studentCount: number;
+}
+
 export const getSelf = async () => {
     const response = await apiFetch("/users/me", {
         method: "GET",
@@ -47,6 +52,25 @@ export const getUsersByRole = async (role: string) => {
         credentials: "include"
     });
     return response.json();
+}
+
+export const getStudentGroups = async (archived: boolean, strand?: string) => {
+    const params = new URLSearchParams({ archived: String(archived) });
+    if (strand) params.set("strand", strand);
+    const response = await apiFetch(`/users/student-groups?${params.toString()}`, {
+        method: "GET",
+        credentials: "include",
+    });
+    return response.json() as Promise<{ groups: StudentGroup[] }>;
+}
+
+export const getStudentsByGroup = async (archived: boolean, strand: string, section: string) => {
+    const params = new URLSearchParams({ archived: String(archived), strand, section });
+    const response = await apiFetch(`/users/students-by-group?${params.toString()}`, {
+        method: "GET",
+        credentials: "include",
+    });
+    return response.json() as Promise<{ users: User[] }>;
 }
 
 export const searchUsers = async (query: string) => {

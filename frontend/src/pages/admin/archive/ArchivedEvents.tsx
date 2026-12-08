@@ -1,244 +1,324 @@
-import { Header } from "../../../components/Header.tsx";
-import { SearchBar } from "../../../components/SearchBar.tsx";
-import { useView } from "../../../hooks/useView.ts";
-import { useEffect, useState } from "react";
-import { type Event } from "../../../services/events.ts";
-import { EventCard } from "../../../components/cards/EventCard.tsx";
-import { UpdateEventCard } from "../../../components/cards/UpdateCards/UpdateEventCard.tsx";
-import { UnarchiveEventCard } from "../../../components/cards/UnarchiveCards/UnarchiveEventCard.tsx";
-import { NotificationCard } from "../../../components/cards/NotificationCard.tsx";
-import { ViewEventCard } from "../../../components/cards/ViewCards/ViewEventCard.tsx";
-import { EventFilterOptions } from "../../../components/Filters/EventFilter.tsx";
-import { Calendar } from "../../../components/Calendar.tsx";
-import { Ellipsis, CalendarDays, ArchiveRestoreIcon } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
+import { ArrowLeft, ArrowUpDown, CalendarDays, Calendars, ChevronLeft, ChevronRight, RotateCcw } from "lucide-react";
+import { Calendar } from "../../../components/Calendar";
+import { Navbar } from "../../../components/Navbar";
+import { NotificationCard } from "../../../components/cards/NotificationCard";
+import { UnarchiveEventCard } from "../../../components/cards/UnarchiveCards/UnarchiveEventCard";
+import { UpdateEventCard } from "../../../components/cards/UpdateCards/UpdateEventCard";
+import { ViewEventCard } from "../../../components/cards/ViewCards/ViewEventCard";
+import { ManagementTable } from "../../../components/tables/ManagementTable";
+import { SearchBar } from "../../../components/SearchBar";
+import { useArchivedEventManagement } from "../../../hooks/useArchivedEventManagement";
+import { getAllArchivedEventWithAttendance, getAllEventWithAttendance } from "../../../services/attendance";
+import { ApiError } from "../../../services/error";
+import type { Event, EventMonth } from "../../../services/events";
 
+type EventSort = "date" | "name" | "location";
+
+const monthName = (month: number, year: number) =>
+    new Date(Date.UTC(year, month - 1, 1)).toLocaleDateString("en-PH", {
+        month: "long",
+        year: "numeric",
+        timeZone: "UTC",
+    });
+
+const formatEventDate = (date: string) => {
+    const [year, month, day] = date.split("-").map(Number);
+    return new Date(year, month - 1, day).toLocaleDateString("en-PH", {
+        year: "numeric",
+        month: "short",
+        day: "numeric",
+    });
+};
 
 export const ArchivedEvents = () => {
-    useEffect(() => {
-        window.scrollTo({ top: 0, left: 0 });
-    }, []);
-    const { useViewAllEvents, useSearchEvents, useViewAllEventsWithAttendanceRecords, useViewAllEventsWithArchivedAttendanceRecords } = useView();
-    const [error, setError] = useState<string>("");
+    const navigate = useNavigate();
+    const { error, isLoadingMonths, isLoadingEvents, loadMonths, loadMonth, clearError } = useArchivedEventManagement();
+    const [months, setMonths] = useState<EventMonth[]>([]);
+    const [selectedMonth, setSelectedMonth] = useState<{ year: number; month: number } | null>(null);
+    const [monthEvents, setMonthEvents] = useState<Event[]>([]);
+    const [searchQuery, setSearchQuery] = useState("");
+    const [appliedSearch, setAppliedSearch] = useState("");
+    const [isOnSearch, setIsOnSearch] = useState(false);
+    const [sortBy, setSortBy] = useState<EventSort>("date");
+    const [sortAscending, setSortAscending] = useState(false);
+    const [showCalendar, setShowCalendar] = useState(false);
     const [selectedEvent, setSelectedEvent] = useState<Event | null>(null);
-    const [eventArray, setEventArray] = useState<Event[]>([]);
+    const [showViewCard, setShowViewCard] = useState(false);
+    const [showUpdateCard, setShowUpdateCard] = useState(false);
+    const [showUnarchiveCard, setShowUnarchiveCard] = useState(false);
+    const [notification, setNotification] = useState<{ title: string; message: string } | null>(null);
     const [eventsWithRecords, setEventsWithRecords] = useState<Event[]>([]);
     const [eventsWithArchivedRecords, setEventsWithArchivedRecords] = useState<Event[]>([]);
-    const [searchQuery, setSearchQuery] = useState<string>("");
-    const [isOnSearch, setIsOnSearch] = useState<boolean>(false);
-    const [showUpdateCard, setShowUpdateCard] = useState<boolean>(false);
-    const [showUnarchiveCard, setShowUnarchiveCard] = useState<boolean>(false);
-    const [showNotification, setShowNotification] = useState<boolean>(false);
-    const [showViewCard, setShowViewCard] = useState<boolean>(false);
-    const [showFilter, setShowFilter] = useState<boolean>(false);
-    const [showCalendar, setShowCalendar] = useState<boolean>(false);
-    const [selectedOrder, setSelectedOrder] = useState<"A-Z" | "Z-A" | null>(null);
-    const [selectedMonth, setSelectedMonth] = useState<string | null>(null);
-    const [selectedYear, setSelectedYear] = useState<string | null>(null);
-    const [selectedByTime, setSelectedByTime] = useState<"latest" | "earliest" | null>(null);
-    const [notificationMessage, setNotificationMessage] = useState<{ title: string; message: string}>({
-        title: "",
-        message: ""
-    });
-    
-    const navigate = useNavigate();
-    
+    const [attendanceRecordsLoaded, setAttendanceRecordsLoaded] = useState(false);
+    const [attendanceRecordsError, setAttendanceRecordsError] = useState("");
+
     useEffect(() => {
-        useViewAllEvents(setEventArray, setError);
-        useViewAllEventsWithAttendanceRecords(setEventsWithRecords, setError);
-        useViewAllEventsWithArchivedAttendanceRecords(setEventsWithArchivedRecords, setError);
-    }, [setEventArray, setError]);
-    
-    const MONTHS = [
-        "January", "February", "March", "April", "May", "June",
-        "July", "August", "September", "October", "November", "December"
-    ];
-    
-    const parseYMD = (dateStr: string) => {
-        const [year, month, day] = dateStr.split("-").map(Number);
-        return { year, monthIndex: month - 1, day };
-    };
-    
-    const applyAllFilters = async ( order: "A-Z" | "Z-A" | null,  month: string | null,  year: string | null, byTime: "latest" | "earliest" | null, query: string ) => {
-        await useViewAllEvents(async (allEvents: Event[]) => {
-            setError("");
-            
-            let result = [...allEvents];
-            
-            if (query.trim() !== "") {
-                const searchedEvents = await useSearchEvents(query.trim(), setError);
-                const searchedIds = new Set(searchedEvents.map((event) => event.id));
-                result = result.filter((event) => searchedIds.has(event.id));
-            }
-            
-            if (month && year) {
-                const monthIndex = MONTHS.indexOf(month);
-                if (monthIndex === -1) {
-                    result = [];
-                } else {
-                    result = result.filter((event) => {
-                        const { year: eYear, monthIndex: eMonthIndex } = parseYMD(event.eventDate);
-                        return eYear === Number(year) && eMonthIndex === monthIndex;
-                    });
+        window.scrollTo({ top: 0, left: 0 });
+        void loadMonths().then(setMonths).catch(() => undefined);
+        const loadAttendanceRecords = async () => {
+            const loadRecords = async (fetchRecords: () => Promise<{ events: Event[] }>) => {
+                try {
+                    return (await fetchRecords()).events;
+                } catch (cause) {
+                    if (cause instanceof ApiError && cause.status === 404) return [];
+                    throw cause;
                 }
-            } else if (month && !year) {
-                const monthIndex = MONTHS.indexOf(month);
-                result = result.filter((event) => parseYMD(event.eventDate).monthIndex === monthIndex);
-            } else if (!month && year) {
-                result = result.filter((event) => parseYMD(event.eventDate).year === Number(year));
+            };
+            try {
+                const [active, archived] = await Promise.all([
+                    loadRecords(getAllEventWithAttendance),
+                    loadRecords(getAllArchivedEventWithAttendance),
+                ]);
+                setEventsWithRecords(active);
+                setEventsWithArchivedRecords(archived);
+                setAttendanceRecordsLoaded(true);
+            } catch (cause) {
+                setAttendanceRecordsError(cause instanceof ApiError ? cause.message : "Unable to load event attendance records.");
+                console.error("Unable to load event attendance records:", cause);
             }
-            
-            if (order) {
-                result.sort((a, b) =>
-                    order === "A-Z"
-                        ? a.eventName.localeCompare(b.eventName)
-                        : b.eventName.localeCompare(a.eventName)
-                );
-            }
-            
-            if (byTime) {
-                result.sort((a, b) =>
-                    byTime === "latest"
-                        ? new Date(b.eventDate).getTime() - new Date(a.eventDate).getTime()
-                        : new Date(a.eventDate).getTime() - new Date(b.eventDate).getTime()
-                );
-            }
-            
-            setEventArray(result);
-        }, setError);
-    };
-    
-    const handleApplyFilters = async (
-        sortAlphabetical: "A-Z" | "Z-A" | null,
-        month: string | null,
-        year: string | null,
-        byTime: "latest" | "earliest" | null
-    ) => {
-        setSelectedOrder(sortAlphabetical);
-        setSelectedMonth(month);
-        setSelectedYear(year);
-        setSelectedByTime(byTime);
-        
-        await applyAllFilters(sortAlphabetical, month, year, byTime, isOnSearch ? searchQuery : "");
-    };
-    
-    
-    const handleSearch = async () => {
-        if (searchQuery.trim() === "") {
-            setIsOnSearch(false);
-            setSearchQuery("");
-            await applyAllFilters(selectedOrder, selectedMonth, selectedYear, selectedByTime, "");
-            return;
-        }
-        
-        setIsOnSearch(true);
-        await applyAllFilters(selectedOrder, selectedMonth, selectedYear, selectedByTime, searchQuery);
-    };
-    
-    const handleClearSearch = async () => {
+        };
+        void loadAttendanceRecords();
+    }, [loadMonths]);
+
+    const visibleMonths = useMemo(() => {
+        if (!appliedSearch) return months;
+        const query = appliedSearch.toLocaleLowerCase();
+        return months.filter((month) => monthName(month.month, month.year).toLocaleLowerCase().includes(query));
+    }, [appliedSearch, months]);
+
+    const visibleEvents = useMemo(() => {
+        const query = appliedSearch.toLocaleLowerCase();
+        return monthEvents.filter((event) => !query || [
+            event.eventName,
+            event.eventLocation,
+            event.eventDescription ?? "",
+            formatEventDate(event.eventDate),
+        ].some((value) => value.toLocaleLowerCase().includes(query)))
+            .sort((left, right) => {
+                const comparison = sortBy === "name"
+                    ? left.eventName.localeCompare(right.eventName)
+                    : sortBy === "location"
+                        ? left.eventLocation.localeCompare(right.eventLocation)
+                        : `${left.eventDate}T${left.eventStartTime ?? ""}`.localeCompare(`${right.eventDate}T${right.eventStartTime ?? ""}`);
+                return sortAscending ? comparison : -comparison;
+            });
+    }, [appliedSearch, monthEvents, sortAscending, sortBy]);
+
+    const selectMonth = async (month: EventMonth) => {
+        clearError();
+        setSelectedMonth({ year: month.year, month: month.month });
         setSearchQuery("");
+        setAppliedSearch("");
         setIsOnSearch(false);
-        setShowUpdateCard(false);
-        setShowUnarchiveCard(false);
-        setShowViewCard(false);
-        setError("");
-        await applyAllFilters(selectedOrder, selectedMonth, selectedYear, selectedByTime, "");
-    }
-    
-    const refreshEventList = async () => {
-        setShowUpdateCard(false);
-        setShowUnarchiveCard(false);
-        setShowViewCard(false);
-        setError("");
-        await applyAllFilters(selectedOrder, selectedMonth, selectedYear, selectedByTime, isOnSearch ? searchQuery : "");
+        try {
+            setMonthEvents(await loadMonth(month.year, month.month));
+        } catch {
+            setMonthEvents([]);
+        }
     };
-    
-    const loadViewCard = (event: Event) => {
-        setSelectedEvent(event);
-        setShowViewCard(true);
-        setShowUpdateCard(false);
-        setShowUnarchiveCard(false);
-        setShowNotification(false);
+
+    const returnToMonths = () => {
+        setSelectedMonth(null);
+        setMonthEvents([]);
+        setSearchQuery("");
+        setAppliedSearch("");
+        setIsOnSearch(false);
+        clearError();
     };
-    
-    const loadUnarchiveCard = (event: Event) => {
-        setSelectedEvent(event);
-        setShowUnarchiveCard(true);
-        setShowUpdateCard(false);
-        setShowViewCard(false);
-        setShowNotification(false);
-    }
-    
-    const loadUpdateCard = (event: Event) => {
-        setSelectedEvent(event);
-        setShowUpdateCard(true);
-        setShowUnarchiveCard(false);
-        setShowNotification(false);
+
+    const handleSearch = () => {
+        const query = searchQuery.trim();
+        setAppliedSearch(query);
+        setIsOnSearch(Boolean(query));
     };
-    
-    const updateNotification = async (updatedEvent: Event) => {
+
+    const clearSearch = () => {
+        setSearchQuery("");
+        setAppliedSearch("");
+        setIsOnSearch(false);
+        clearError();
+    };
+
+    const toggleSort = (field: EventSort) => {
+        if (sortBy === field) setSortAscending((current) => !current);
+        else {
+            setSortBy(field);
+            setSortAscending(true);
+        }
+    };
+
+    const refreshCurrentMonth = async () => {
+        try {
+            const refreshedMonths = await loadMonths();
+            setMonths(refreshedMonths);
+            if (!selectedMonth) return;
+            const refreshedEvents = await loadMonth(selectedMonth.year, selectedMonth.month);
+            setMonthEvents(refreshedEvents);
+            if (!refreshedMonths.some((month) => month.year === selectedMonth.year && month.month === selectedMonth.month)) {
+                setSelectedMonth(null);
+                setMonthEvents([]);
+            }
+        } catch {
+            setMonthEvents([]);
+        }
+    };
+
+    const handleUpdatedEvent = async (updatedEvent: Event) => {
         setSelectedEvent(updatedEvent);
-        setEventArray((prevEvents) => prevEvents.map((event) => event.id === updatedEvent.id ? updatedEvent : event));
         setShowUpdateCard(false);
-        setShowUnarchiveCard(false);
         setShowViewCard(true);
-        setShowNotification(true);
-        await applyAllFilters(selectedOrder, selectedMonth, selectedYear, selectedByTime, isOnSearch ? searchQuery : "");
-    }
-    
-    return(
-            <div className="min-h-screen bg-slate-100">
-                <Header title="Archived Events" path="/manage-events" />
-                
-                <div className="max-w-full mx-auto p-6">
-                    <SearchBar handleSearch={handleSearch} setSearchQuery={setSearchQuery} searchQuery={searchQuery} handleClearSearch={handleClearSearch} isOnSearch={isOnSearch} handleFilterClick={() => setShowFilter(true)} />
-                    {showCalendar && <Calendar isAdmin={true} isArchived={true} onClose={() => setShowCalendar(false)}  refreshEvents={eventArray} />}
-                    <p className="text-red-600 text-sm">{error}</p>
-                    
-                    <div className="mt-3 mb-3 flex items-center justify-between">
-                        <div className="flex justify-center items-center gap-4">
-                            <button onClick={() => navigate("/manage-events")}>
-                                <ArchiveRestoreIcon className="w-5 h-5" />
-                            </button>
-                            <button onClick={() => {showCalendar ? setShowCalendar(false) : setShowCalendar(true)}}>
-                                <CalendarDays className="w-5 h-5" />
-                            </button>
-                        </div>
-                        {!isOnSearch &&
-                            <button onClick={() => setShowFilter(true)}>
-                                <Ellipsis className="w-5 h-5" />
-                            </button>
-                        }
+        await refreshCurrentMonth();
+        setNotification({ title: "Event updated", message: `${updatedEvent.eventName} was updated successfully.` });
+    };
+
+    return (
+        <div className="min-h-screen bg-slate-100">
+            <Navbar dashPath="/admin-dashboard" profilePath="/admin-profile" />
+            <main className="mx-auto max-w-7xl px-4 py-6 sm:px-6">
+                <button onClick={() => navigate("/admin-dashboard")} className="mb-5 inline-flex items-center gap-2 text-sm font-medium text-slate-600 hover:text-slate-950">
+                    <ArrowLeft size={17} /> Admin dashboard
+                </button>
+                <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+                    <div>
+                        <h2 className="text-2xl font-bold tracking-tight text-slate-950">Archived events</h2>
+                        <p className="mt-1 text-sm text-slate-600">Choose a month to view and restore archived events.</p>
                     </div>
-                    
-                    {eventArray.filter((event) => event.isArchived === true).length > 0 ? (
-                        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-5 mt-4">
-                            {eventArray.filter((event) => event.isArchived === true).map((event: Event) => (
-                                <EventCard key={event.id} event={event} isOnArchivedPage={true} onRestore={() => loadUnarchiveCard(event)} onLoadView={() => loadViewCard(event)} isAdmin={true} />
-                            ))}
-                        </div>
-                    ) : (
-                        <p className="text-center bg-gray-100 text-gray-400 text-sm h-50 flex justify-center items-center">No events found.</p>
-                    )}
+                    <div className="flex flex-row gap-2 sm:items-center">
+                        <button onClick={() => navigate("/manage-events")} className="inline-flex items-center gap-2 self-start rounded-lg border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50">
+                            <Calendars size={17} /> Events
+                        </button>
+                        <button onClick={() => setShowCalendar((current) => !current)} className="inline-flex items-center gap-2 self-start rounded-lg border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50">
+                            <CalendarDays size={17} /> Calendar
+                        </button>
+                    </div>
                 </div>
-                {showFilter && (
-                    <EventFilterOptions
-                        onClose={() => setShowFilter(false)}
-                        onApplyFilters={handleApplyFilters}
-                        selectedOrder={selectedOrder}
-                        setSelectedOrder={setSelectedOrder}
-                        selectedMonth={selectedMonth}
-                        setSelectedMonth={setSelectedMonth}
-                        selectedYear={selectedYear}
-                        setSelectedYear={setSelectedYear}
-                        selectedByTime={selectedByTime}
-                        setSelectedByTime={setSelectedByTime}
-                    />
-                )}
-                {showUpdateCard && selectedEvent && <UpdateEventCard event={selectedEvent} isDisabled={eventsWithRecords.some((e) => e.id === selectedEvent.id) || eventsWithArchivedRecords.some((e) => e.id === selectedEvent.id)} onUpdated={(updatedEvent) => updateNotification(updatedEvent)} setShowNotification={setShowNotification} onSetNotif={setNotificationMessage} onClose={() => setShowUpdateCard(false)} />}
-                {showUnarchiveCard && selectedEvent && <UnarchiveEventCard id={selectedEvent.id} onRestored={refreshEventList} setShowNotification={setShowNotification} onSetNotif={setNotificationMessage} onClose={() => setShowUnarchiveCard(false)} eventName={selectedEvent.eventName} />}
-                {showViewCard && selectedEvent && <ViewEventCard event={selectedEvent}  onUpdate={() => loadUpdateCard(selectedEvent)} onClose={() => {setShowViewCard(false), setShowUpdateCard(false), setShowNotification(false)}} />}
-                {showNotification && <NotificationCard title={notificationMessage.title} message={notificationMessage.message} onClose={() => setShowNotification(false)} />}
-            </div>
-    )
-}
+
+                {error && <p role="alert" className="mt-5 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">{error}</p>}
+                {attendanceRecordsError && <p role="alert" className="mt-3 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">{attendanceRecordsError}</p>}
+                {showCalendar && <Calendar isAdmin isArchived refreshEvents={monthEvents} onClose={() => setShowCalendar(false)} />}
+
+                <section className="mt-6">
+                    <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center">
+                        {selectedMonth && (
+                            <button onClick={returnToMonths} className="inline-flex items-center gap-1 self-start rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50">
+                                <ChevronLeft size={17} /> All months
+                            </button>
+                        )}
+                        <div className="w-full sm:max-w-xl">
+                            <SearchBar
+                                handleSearch={handleSearch}
+                                searchQuery={searchQuery}
+                                setSearchQuery={setSearchQuery}
+                                isOnSearch={isOnSearch}
+                                handleClearSearch={clearSearch}
+                                placeholder={selectedMonth ? "Search events in this month..." : "Search archived months..."}
+                            />
+                        </div>
+                        {selectedMonth && <h3 className="text-lg font-semibold text-slate-900 sm:ml-auto">{monthName(selectedMonth.month, selectedMonth.year)}</h3>}
+                    </div>
+
+                    {!selectedMonth ? (
+                        isLoadingMonths ? (
+                            <p className="rounded-xl border border-slate-200 bg-white p-10 text-center text-sm text-slate-500">Loading archived months...</p>
+                        ) : visibleMonths.length === 0 ? (
+                            <p className="rounded-xl border border-slate-200 bg-white p-10 text-center text-sm text-slate-500">
+                                {appliedSearch ? "No months match your search." : "No archived events are available."}
+                            </p>
+                        ) : (
+                            <ManagementTable
+                                headers={<tr><th className="bg-blue-900 text-left text-sm font-semibold text-gray-100 px-4 py-3">Month</th><th className="bg-blue-900 text-left text-sm font-semibold text-gray-100 px-4 py-3">Archived events</th><th className="bg-blue-900 text-left text-sm font-semibold text-gray-100 px-4 py-3">Actions</th></tr>}
+                                minWidth="min-w-[600px]"
+                            >
+                                {visibleMonths.map((month) => (
+                                    <tr key={`${month.year}-${month.month}`} className="align-middle hover:bg-slate-100">
+                                        <td className="px-4 py-4 font-semibold text-slate-900">{monthName(month.month, month.year)}</td>
+                                        <td className="px-4 py-4 text-slate-700">{month.eventCount} event{month.eventCount === 1 ? "" : "s"}</td>
+                                        <td className="px-4 py-4">
+                                            <button onClick={() => void selectMonth(month)} className=" inline-flex items-center gap-1 rounded-md border border-slate-300 px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-white">
+                                                View events <ChevronRight size={14} />
+                                            </button>
+                                        </td>
+                                    </tr>
+                                ))}
+                            </ManagementTable>
+                        )
+                    ) : isLoadingEvents ? (
+                        <p className="rounded-xl border border-slate-200 bg-white p-10 text-center text-sm text-slate-500">Loading archived events...</p>
+                    ) : visibleEvents.length === 0 ? (
+                        <p className="rounded-xl border border-slate-200 bg-white p-10 text-center text-sm text-slate-500">
+                            {appliedSearch ? "No archived events match your search in this month." : "No archived events are available for this month."}
+                        </p>
+                    ) : (
+                        <ManagementTable
+                            minWidth="min-w-[900px]"
+                            headers={
+                                <tr className="bg-blue-900 text-left text-sm font-semibold text-gray-100">
+                                    <th className="px-4 py-3"><button onClick={() => toggleSort("name")} className="inline-flex items-center gap-1">Event <ArrowUpDown size={13} /></button></th>
+                                    <th className="px-4 py-3"><button onClick={() => toggleSort("date")} className="inline-flex items-center gap-1">Date &amp; time (PHT) <ArrowUpDown size={13} /></button></th>
+                                    <th className="px-4 py-3"><button onClick={() => toggleSort("location")} className="inline-flex items-center gap-1">Location <ArrowUpDown size={13} /></button></th>
+                                    <th className="px-4 py-3">Actions</th>
+                                </tr>
+                            }
+                        >
+                            {visibleEvents.map((event) => (
+                                <tr key={event.id} className="align-middle transition-colors hover:bg-slate-50">
+                                    <td className="px-4 py-4">
+                                        <p className="font-semibold text-slate-900">{event.eventName}</p>
+                                        {event.eventDescription && <p className="mt-1 max-w-md truncate text-slate-500">{event.eventDescription}</p>}
+                                    </td>
+                                    <td className="px-4 py-4 text-slate-700">
+                                        {formatEventDate(event.eventDate)}{" "}
+                                        <span className="whitespace-nowrap text-slate-500">
+                                            {event.eventStartTime?.slice(0, 5) ?? "Time not set"}
+                                            {event.eventEndTime ? `–${event.eventEndTime.slice(0, 5)} PHT` : ""}
+                                        </span>
+                                        {event.endedAt && <span className="ml-2 inline-flex rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-800">Ended early</span>}
+                                    </td>
+                                    <td className="px-4 py-4 text-slate-700">{event.eventLocation}</td>
+                                    <td className="px-4 py-4">
+                                        <div className="flex gap-2">
+                                            <button onClick={() => { setSelectedEvent(event); setShowViewCard(true); }} className="rounded-md border border-slate-300 px-2.5 py-1.5 text-xs font-medium text-blue-900 hover:bg-white">View</button>
+                                            <button onClick={() => { setSelectedEvent(event); setShowUpdateCard(true); }} disabled={!attendanceRecordsLoaded} className="rounded-md border border-slate-300 px-2.5 py-1.5 text-xs font-medium text-blue-900 hover:bg-white disabled:opacity-50">Edit</button>
+                                            <button onClick={() => { setSelectedEvent(event); setShowUnarchiveCard(true); }} className="inline-flex items-center gap-1 rounded-md border border-slate-300 px-2.5 py-1.5 text-xs font-medium text-green-900 hover:bg-white">
+                                                <RotateCcw size={13} /> Restore
+                                            </button>
+                                        </div>
+                                    </td>
+                                </tr>
+                            ))}
+                        </ManagementTable>
+                    )}
+                </section>
+            </main>
+
+            {showViewCard && selectedEvent && <ViewEventCard event={selectedEvent} onUpdate={() => { setShowViewCard(false); setShowUpdateCard(true); }} onClose={() => setShowViewCard(false)} />}
+            {showUpdateCard && selectedEvent && <UpdateEventCard
+                event={selectedEvent}
+                isDisabled={!attendanceRecordsLoaded || eventsWithRecords.some((item) => item.id === selectedEvent.id) || eventsWithArchivedRecords.some((item) => item.id === selectedEvent.id)}
+                onUpdated={(updatedEvent) => void handleUpdatedEvent(updatedEvent)}
+                setShowNotification={() => undefined}
+                onSetNotif={() => undefined}
+                onClose={() => setShowUpdateCard(false)}
+            />}
+            {showUnarchiveCard && selectedEvent && <UnarchiveEventCard
+                id={selectedEvent.id}
+                eventName={selectedEvent.eventName}
+                onRestored={() => { setShowUnarchiveCard(false); void refreshCurrentMonth(); }}
+                setShowNotification={(show) => {
+                    if (show) setNotification({ title: "Event restored", message: `${selectedEvent.eventName} was restored.` });
+                }}
+                onSetNotif={(value) => {
+                    if (typeof value === "function") {
+                        setNotification((current) => value(current ?? { title: "", message: "" }));
+                    } else {
+                        setNotification(value);
+                    }
+                }}
+                onClose={() => setShowUnarchiveCard(false)}
+            />}
+            {notification && <NotificationCard title={notification.title} message={notification.message} onClose={() => setNotification(null)} />}
+        </div>
+    );
+};

@@ -66,6 +66,17 @@ export const getEventsForMonth = async (year: number, month: number) => {
     return response.json() as Promise<{ events: Event[] }>;
 }
 
+export const getArchivedEventMonths = async () => {
+    const response = await apiFetch("/events/archived/months");
+    return response.json() as Promise<{ months: EventMonth[] }>;
+}
+
+export const getArchivedEventsForMonth = async (year: number, month: number) => {
+    const params = new URLSearchParams({ year: String(year), month: String(month) });
+    const response = await apiFetch(`/events/archived/month?${params.toString()}`);
+    return response.json() as Promise<{ events: Event[] }>;
+}
+
 export const getEventLocations = async () => {
     const response = await apiFetch("/events/locations");
     return response.json() as Promise<{ locations: EventLocation[] }>;

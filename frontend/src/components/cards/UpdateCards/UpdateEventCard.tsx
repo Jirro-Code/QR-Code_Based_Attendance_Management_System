@@ -145,7 +145,7 @@ export const UpdateEventCard = ({ event, isDisabled, onUpdated, setShowNotificat
         }
     };
 
-    const color = event.isArchived ? "gray-500" : "blue-800";
+    const color = event.isArchived ? "gray-500" : "blue-900";
     const descriptionClassName = "mt-1 flex-1 w-full h-40 border border-gray-300 rounded-md shadow-sm py-2 px-3 focus:outline-none focus:ring-slate-400 focus:border-slate-400";
     const selectedLocationExists = locations.some((location) => location.name === selectedLocation);
 
@@ -195,7 +195,7 @@ export const UpdateEventCard = ({ event, isDisabled, onUpdated, setShowNotificat
                     <Input label="Event Description" type="textarea" id="eventDescription" placeholder="Event description (optional)" name="eventDescription" value={formData.eventDescription ?? ""} onChange={handleFormChange} isRequired={false} className={descriptionClassName} />
                     <div className="flex justify-between gap-3 pt-2">
                         <button type="button" onClick={onClose} disabled={isBusy} className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50">Cancel</button>
-                        <button type="submit" disabled={isBusy} className="rounded-lg bg-slate-900 px-5 py-2 text-sm font-semibold text-white hover:bg-slate-700 disabled:cursor-not-allowed disabled:bg-slate-400">
+                        <button type="submit" disabled={isBusy} className="rounded-lg bg-blue-900 px-5 py-2 text-sm font-semibold text-white hover:bg-blue-800 disabled:cursor-not-allowed disabled:bg-slate-400">
                             {isSubmitting ? "Saving..." : "Save Changes"}
                         </button>
                     </div>

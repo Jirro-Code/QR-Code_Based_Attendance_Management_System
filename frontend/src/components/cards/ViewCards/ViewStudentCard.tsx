@@ -44,7 +44,7 @@ export const ViewStudentCard = ({ student, onClose, onUpdate, onLoadHistory }: V
         });
     }
     
-    const color = student.isArchived ? "gray-500" : "blue-800";
+    const color = student.isArchived ? "gray-500" : "blue-900";
     return (
         <div onClick={onClose} className="fixed inset-0 bg-black/40 flex items-center h-full justify-center z-30 backdrop-blur-[2px] p-3">
             <div className="flex flex-col w-full max-w-175 items-center">
@@ -100,7 +100,7 @@ export const ViewStudentCard = ({ student, onClose, onUpdate, onLoadHistory }: V
                         <button onClick={onUpdate} className="flex items-center w-full justify-center gap-2 bg-none border border-blue-900 hover:bg-gray-100 text-blue-900 py-1 px-4 rounded transition-colors">
                             <UserPen size={16} /> Edit
                         </button>
-                        <button onClick={onLoadHistory} className="flex items-center w-full justify-center gap-2 bg-none border bg-blue-800 hover:bg-blue-900 text-white py-1 px-4 rounded transition-colors">
+                        <button onClick={onLoadHistory} className="flex items-center w-full justify-center gap-2 bg-none border bg-blue-900 hover:bg-blue-800 text-white py-1 px-4 rounded transition-colors">
                             <ClipboardClock size={16} /> History
                         </button>
                     </div>
