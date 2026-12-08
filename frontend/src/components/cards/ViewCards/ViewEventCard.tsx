@@ -1,7 +1,7 @@
 import { type Event } from "../../../services/events";
 import { useScrollFunctions } from "../../../hooks/useScrollFunctions";
 import { CancelButton } from "../../Button";
-import { SquarePen } from "lucide-react";
+import { Clock3, SquarePen } from "lucide-react";
 
 type ViewEventCardProps = {
     event: Partial<Event>;
@@ -14,7 +14,8 @@ export const ViewEventCard = ({ event, onClose, onUpdate }: ViewEventCardProps) 
     useDisableScroll();
     
     const formatDate = (dateString: string) => {
-        return new Date(dateString).toLocaleDateString("en-US", {
+        const [year, month, day] = dateString.split("-").map(Number);
+        return new Date(year, month - 1, day).toLocaleDateString("en-US", {
             year: "numeric",
             month: "long",
             day: "numeric",
@@ -52,6 +53,14 @@ export const ViewEventCard = ({ event, onClose, onUpdate }: ViewEventCardProps) 
                         <span className="font-medium text-gray-900">Date:</span>
                         <span className="text-gray-700">{formatDate(event.eventDate!)}</span>
                     </div>
+                    <div className="flex justify-between py-2.5 text-sm">
+                        <span className="flex items-center gap-1 font-medium text-gray-900"><Clock3 size={15} /> Event time (PHT):</span>
+                        <span className="text-gray-700">
+                            {event.eventStartTime?.slice(0, 5) ?? "Not set"}
+                            {event.eventEndTime ? `–${event.eventEndTime.slice(0, 5)}` : ""}
+                        </span>
+                    </div>
+                    {event.endedAt && <div className="flex justify-between py-2.5 text-sm"><span className="font-medium text-gray-900">Ended early at:</span><span className="text-gray-700">{formatDateTime(event.endedAt)}</span></div>}
                     <div className="flex justify-between py-2.5 text-sm">
                         <span className="font-medium text-gray-900">Location:</span>
                         <span className="text-gray-700">{event.eventLocation}</span>

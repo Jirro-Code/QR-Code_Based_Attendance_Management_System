@@ -1,4 +1,6 @@
-import { BackButton } from "./Button.tsx";
+import { ArrowLeft } from "lucide-react";
+import { useNavigate } from "react-router-dom";
+import { Navbar } from "./Navbar.tsx";
 
 type HeaderProps = {
     title: string;
@@ -6,12 +8,19 @@ type HeaderProps = {
 }
 
 export const Header = ({ title, path }: HeaderProps) => {
+    const navigate = useNavigate();
+    const isAdmin = path.startsWith("/admin") || path.startsWith("/manage") || path.startsWith("/create")
+        || path.startsWith("/archived") || path === "/scanner";
+    const dashPath = isAdmin ? "/admin-dashboard" : "/student-dashboard";
+    const profilePath = isAdmin ? "/admin-profile" : "/student-profile";
+
     return(
-        <header className="top-0 z-50 flex items-center bg-white px-3 sm:px-6 py-4 shadow-md">
-            <BackButton path={path} />
-            <div className="min-w-0 text-xl sm:text-3xl font-bold text-gray-800 flex items-center gap-2">
-                <h1 className="truncate" title={title}>{title}</h1>
-            </div>
-        </header>
+        <>
+            <Navbar dashPath={dashPath} profilePath={profilePath} />
+            
+            <button onClick={() => navigate("/admin-dashboard")} className="mb-5 inline-flex items-center gap-2 text-sm font-medium text-slate-600 hover:text-slate-950">
+                <ArrowLeft size={17} /> Admin dashboard
+            </button>
+        </>
     )
 }

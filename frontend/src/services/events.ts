@@ -2,8 +2,11 @@ import { apiFetch } from "./http";
 
 export interface Event {
     eventName: string;
-    eventDescription: string;
+    eventDescription: string | null;
     eventDate: string;
+    eventStartTime: string | null;
+    eventEndTime: string | null;
+    endedAt: string | null;
     eventLocation: string;
     creator: string;
     id: string;
@@ -15,7 +18,21 @@ export interface CreateEventData {
     eventName: string;
     eventDescription: string;
     eventDate: string;
+    eventStartTime: string;
+    eventEndTime: string;
     eventLocation: string;
+}
+
+export interface EventMonth {
+    year: number;
+    month: number;
+    eventCount: number;
+}
+
+export interface EventLocation {
+    id: string | null;
+    name: string;
+    isDefault: boolean;
 }
 
 export const createEvent = async (eventData: CreateEventData) => {
@@ -36,6 +53,35 @@ export const getAllEvents = async () => {
         credentials: "include"
     });
     return response.json();
+}
+
+export const getEventMonths = async () => {
+    const response = await apiFetch("/events/months");
+    return response.json() as Promise<{ months: EventMonth[] }>;
+}
+
+export const getEventsForMonth = async (year: number, month: number) => {
+    const params = new URLSearchParams({ year: String(year), month: String(month) });
+    const response = await apiFetch(`/events/month?${params.toString()}`);
+    return response.json() as Promise<{ events: Event[] }>;
+}
+
+export const getEventLocations = async () => {
+    const response = await apiFetch("/events/locations");
+    return response.json() as Promise<{ locations: EventLocation[] }>;
+}
+
+export const deleteEventLocation = async (id: string) => {
+    const response = await apiFetch(`/events/locations/${id}`, { method: "DELETE" });
+    return response.json() as Promise<{ message: string; location: { id: string; name: string } }>;
+}
+
+export const archiveEvents = async (ids: string[]) => {
+    const response = await apiFetch("/events/archive-bulk", {
+        method: "PATCH",
+        body: JSON.stringify({ ids }),
+    });
+    return response.json() as Promise<{ message: string; archivedCount: number }>;
 }
 
 export const getEventById = async (eventId: string) => {
@@ -64,6 +110,14 @@ export const updateEvent = async (id: string, eventData: Partial<Event>) => {
         credentials: "include"
     });
     return response.json();
+}
+
+export const endEventEarly = async (id: string) => {
+    const response = await apiFetch(`/events/end-early/${id}`, {
+        method: "PATCH",
+        credentials: "include",
+    });
+    return response.json() as Promise<{ message: string; event: Event }>;
 }
 
 export const archiveEvent = async (id: string) => {

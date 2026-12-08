@@ -1,5 +1,5 @@
 import { type Event } from "../../services/events";
-import { Calendar, Eye, Archive, ArchiveRestore } from "lucide-react";
+import { Calendar, Clock3, Eye, Archive, ArchiveRestore } from "lucide-react";
 
 type EventListCellProps = {
     event: Partial<Event>;
@@ -32,6 +32,12 @@ export const EventCard = ({ event, onArchive, onRestore, onLoadView, isOnArchive
                 <Calendar className="w-4 h-4 shrink-0" />
                 <span>{formatDate(event.eventDate!)}</span>
             </div>
+            {event.eventStartTime && (
+                <div className="mt-1 flex items-center gap-1.5 text-sm text-gray-500">
+                    <Clock3 className="h-4 w-4 shrink-0" />
+                    <span>{event.eventStartTime.slice(0, 5)}{event.eventEndTime ? `–${event.eventEndTime.slice(0, 5)}` : ""} PHT</span>
+                </div>
+            )}
             
             <div className="flex gap-2 mt-5">
                 <button onClick={onLoadView} className={`flex-1 flex items-center justify-center gap-1.5  ${!isAdmin && "mt-2"}  ${color} text-white text-sm font-semibold py-2 px-3 rounded-lg transition-colors`}>

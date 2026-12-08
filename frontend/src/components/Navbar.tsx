@@ -6,7 +6,7 @@ import icp from "../assets/icp.png";
 type NavbarProps = {
     dashPath: string;
     profilePath: string;
-    user: Partial<User>;
+    user?: Partial<User>;
 }
 
 export const Navbar = ({ dashPath, profilePath, user }: NavbarProps) => {
@@ -20,7 +20,7 @@ export const Navbar = ({ dashPath, profilePath, user }: NavbarProps) => {
             </div>
             <ul className="flex gap-1 sm:gap-2 tracking-tight sm:text-sm md:text-base lg:text-lg">
                 <li className="text-slate-700 hover:text-gray-900 hover:bg-gray-100 rounded-lg py-1.5 px-2 sm:px-3 font-semibold transition-colors"><button onClick={() => navigate(dashPath)}>Dashboard</button></li>
-                <li className="text-slate-700 hover:text-gray-900 hover:bg-gray-100 rounded-lg py-1.5 px-2 sm:px-3 font-semibold transition-colors"><button onClick={() => navigate(profilePath, { state: { user: user } })}>Profile</button></li>
+                <li className="text-slate-700 hover:text-gray-900 hover:bg-gray-100 rounded-lg py-1.5 px-2 sm:px-3 font-semibold transition-colors"><button onClick={() => navigate(profilePath, user ? { state: { user } } : undefined)}>Profile</button></li>
             </ul>
         </nav>
     )

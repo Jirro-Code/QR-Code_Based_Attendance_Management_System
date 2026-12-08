@@ -1,9 +1,13 @@
 import { useEffect, useRef, useState } from "react";
 import { ArrowLeftRight, Eye, EyeOff } from "lucide-react";
 import icp from "../assets/icp.png";
-import { apiFetch } from "../services/http";
 import { ApiError } from "../services/error";
-import { checkRegisteredAccountDuplicates } from "../services/applications";
+import {
+    checkRegisteredAccountDuplicates,
+    getApplicationSubmissionLimit,
+    submitApplication,
+    type ApplicationSubmissionLimit,
+} from "../services/applications";
 import { Input } from "../components/Input/Input";
 import { SelectionField } from "../components/Input/SelectionField";
 import { ImageCropModal } from "../components/ImageCrop";
@@ -51,8 +55,11 @@ const RegistrationFormPage = ({ kind }: { kind: RegistrationKind }) => {
     const [error, setError] = useState("");
     const [success, setSuccess] = useState("");
     const [isSubmitting, setIsSubmitting] = useState(false);
+    const [submissionLimit, setSubmissionLimit] = useState<ApplicationSubmissionLimit | null>(null);
+    const [idempotencyKey, setIdempotencyKey] = useState<string | null>(null);
     const profilePictureInput = useRef<HTMLInputElement>(null);
     const idPictureInput = useRef<HTMLInputElement>(null);
+    const submissionInProgress = useRef(false);
     const [pendingProfilePicture, setPendingProfilePicture] = useState<File | null>(null);
     const [hiddenPasswords, setHiddenPasswords] = useState({ password: true, confirmPassword: true });
 
@@ -66,6 +73,7 @@ const RegistrationFormPage = ({ kind }: { kind: RegistrationKind }) => {
 
     const updateForm = (field: keyof RegistrationForm, value: string | File | null) => {
         setForm((current) => ({ ...current, [field]: value }));
+        setIdempotencyKey(null);
         if (field === "profilePicture" || field === "idPicture") {
             setPreviewUrls((current) => ({
                 ...current,
@@ -122,6 +130,7 @@ const RegistrationFormPage = ({ kind }: { kind: RegistrationKind }) => {
 
     const onSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
         event.preventDefault();
+        if (submissionInProgress.current) return;
         setError("");
         setSuccess("");
 
@@ -182,8 +191,16 @@ const RegistrationFormPage = ({ kind }: { kind: RegistrationKind }) => {
             data.append("username", form.username.trim());
         }
 
+        submissionInProgress.current = true;
         setIsSubmitting(true);
         try {
+            const limit = await getApplicationSubmissionLimit();
+            setSubmissionLimit(limit);
+            if (limit.remaining === 0) {
+                setError(limit.message ?? "This device has reached its daily application limit.");
+                return;
+            }
+
             const duplicateCheck = await checkRegisteredAccountDuplicates(kind, {
                 email: form.email.trim(),
                 ...(isStudent
@@ -194,13 +211,22 @@ const RegistrationFormPage = ({ kind }: { kind: RegistrationKind }) => {
                 setError(`A registered account already uses: ${duplicateCheck.duplicateFields.join(", ")}.`);
                 return;
             }
-            const response = await apiFetch(`/applications/${kind}`, { method: "POST", body: data });
+            const requestKey = idempotencyKey ?? crypto.randomUUID();
+            setIdempotencyKey(requestKey);
+            const response = await submitApplication(kind, data, requestKey);
             const result = await response.json() as { message: string };
+            setIdempotencyKey(null);
             setSuccess(result.message);
             setForm(emptyForm());
             setPreviewUrls({ profilePicture: null, idPicture: null });
             if (profilePictureInput.current) profilePictureInput.current.value = "";
             if (idPictureInput.current) idPictureInput.current.value = "";
+            try {
+                setSubmissionLimit(await getApplicationSubmissionLimit());
+            } catch (limitError) {
+                console.error("Unable to refresh the application submission limit:", limitError);
+                setError("Your application was submitted, but the daily limit status could not be refreshed. It will be checked before your next submission.");
+            }
         } catch (requestError) {
             if (requestError instanceof ApiError) {
                 const duplicateFields = requestError.details.duplicateFields;
@@ -214,6 +240,7 @@ const RegistrationFormPage = ({ kind }: { kind: RegistrationKind }) => {
                 setError("Unable to submit your application. Please try again.");
             }
         } finally {
+            submissionInProgress.current = false;
             setIsSubmitting(false);
         }
     };
@@ -428,7 +455,7 @@ const RegistrationFormPage = ({ kind }: { kind: RegistrationKind }) => {
 
                             <button
                                 type="submit"
-                                disabled={isSubmitting}
+                                disabled={isSubmitting || submissionLimit?.remaining === 0}
                                 className="w-full rounded-lg bg-blue-900 px-4 py-3 font-semibold text-white transition hover:bg-blue-800 disabled:cursor-not-allowed disabled:bg-gray-400 sm:w-auto"
                             >
                                 {isSubmitting ? "Submitting..." : "Submit application"}

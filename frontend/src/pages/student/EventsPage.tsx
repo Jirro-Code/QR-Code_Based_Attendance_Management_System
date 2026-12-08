@@ -1,185 +1,169 @@
-import { Header } from "../../components/Header.tsx";
-import { SearchBar } from "../../components/SearchBar.tsx";
-import { useView } from "../../hooks/useView.ts";
 import { useEffect, useState } from "react";
-import { type Event } from "../../services/events.ts";
-import { ViewEventCard } from "../../components/cards/ViewCards/ViewEventCard.tsx";
-import { EventCard } from "../../components/cards/EventCard.tsx";
-import { EventFilterOptions } from "../../components/Filters/EventFilter.tsx";
-import { Calendar } from "../../components/Calendar.tsx";
 import { Ellipsis, CalendarDays } from "lucide-react";
-
+import { Header } from "../../components/Header";
+import { SearchBar } from "../../components/SearchBar";
+import { EventCard } from "../../components/cards/EventCard";
+import { ViewEventCard } from "../../components/cards/ViewCards/ViewEventCard";
+import { EventFilterOptions } from "../../components/Filters/EventFilter";
+import { Calendar } from "../../components/Calendar";
+import { getAllEvents, type Event } from "../../services/events";
+import { ApiError } from "../../services/error";
+import { getManilaDate } from "../../utils/eventSchedule";
 
 export const EventsPage = () => {
     useEffect(() => {
         window.scrollTo({ top: 0, left: 0 });
     }, []);
-    const { useViewAllEvents, useSearchEvents } = useView();
-    const [error, setError] = useState<string>("");
+
+    const [error, setError] = useState("");
     const [selectedEvent, setSelectedEvent] = useState<Event | null>(null);
+    const [allEvents, setAllEvents] = useState<Event[]>([]);
     const [eventArray, setEventArray] = useState<Event[]>([]);
-    const [searchQuery, setSearchQuery] = useState<string>("");
-    const [isOnSearch, setIsOnSearch] = useState<boolean>(false);
-    const [showViewCard, setShowViewCard] = useState<boolean>(false);
-    const [showFilter, setShowFilter] = useState<boolean>(false);
-    const [showCalendar, setShowCalendar] = useState<boolean>(false);
+    const [searchQuery, setSearchQuery] = useState("");
+    const [isOnSearch, setIsOnSearch] = useState(false);
+    const [showViewCard, setShowViewCard] = useState(false);
+    const [showFilter, setShowFilter] = useState(false);
+    const [showCalendar, setShowCalendar] = useState(false);
     const [selectedOrder, setSelectedOrder] = useState<"A-Z" | "Z-A" | null>(null);
     const [selectedMonth, setSelectedMonth] = useState<string | null>(null);
     const [selectedYear, setSelectedYear] = useState<string | null>(null);
     const [selectedByTime, setSelectedByTime] = useState<"latest" | "earliest" | null>(null);
-    
-    const localDateString = (date: Date) => {
-        const year = date.getFullYear();
-        const month = String(date.getMonth() + 1).padStart(2, "0");
-        const day = String(date.getDate()).padStart(2, "0");
-        return `${year}-${month}-${day}`;
-    }
-    
+
     useEffect(() => {
         const fetchEvents = async () => {
             try {
-                await useViewAllEvents((allEvents: Event[]) => {
-                    const upcoming = allEvents.filter(
-                        (event) => event.eventDate >= localDateString(new Date())
-                    );
-                    setEventArray(upcoming);
-                }, setError);
-            }
-            catch (error) {
-                console.error("Error fetching events:", error);
-                setError("Failed to fetch events.");
+                const response = await getAllEvents();
+                const events = response.events as Event[];
+                const upcoming = events.filter((event) => event.eventDate >= getManilaDate() && !event.isArchived);
+                setAllEvents(events);
+                setEventArray(upcoming);
+            } catch (cause) {
+                if (cause instanceof ApiError && cause.status === 404) {
+                    setAllEvents([]);
+                    setEventArray([]);
+                    return;
+                }
+                setError(cause instanceof ApiError ? cause.message : "Failed to fetch events.");
+                console.error("Error fetching events:", cause);
             }
         };
-        fetchEvents();
+        void fetchEvents();
     }, []);
-    
-    const MONTHS = [
+
+    const months = [
         "January", "February", "March", "April", "May", "June",
-        "July", "August", "September", "October", "November", "December"
+        "July", "August", "September", "October", "November", "December",
     ];
-    
-    const parseYMD = (dateStr: string) => {
-        const [year, month, day] = dateStr.split("-").map(Number);
-        return { year, monthIndex: month - 1, day };
+
+    const applyAllFilters = (
+        order: "A-Z" | "Z-A" | null,
+        month: string | null,
+        year: string | null,
+        byTime: "latest" | "earliest" | null,
+        query: string,
+    ) => {
+        setError("");
+        let result = allEvents.filter((event) => event.eventDate >= getManilaDate() && !event.isArchived);
+        const normalizedQuery = query.trim().toLocaleLowerCase();
+        if (normalizedQuery) {
+            result = result.filter((event) => [
+                event.eventName,
+                event.eventLocation,
+                event.eventDescription ?? "",
+            ].some((value) => value.toLocaleLowerCase().includes(normalizedQuery)));
+        }
+
+        if (month && year) {
+            const monthIndex = months.indexOf(month);
+            result = monthIndex < 0 ? [] : result.filter((event) => {
+                const [eventYear, eventMonth] = event.eventDate.split("-").map(Number);
+                return eventYear === Number(year) && eventMonth === monthIndex + 1;
+            });
+        } else if (month) {
+            const monthIndex = months.indexOf(month) + 1;
+            result = result.filter((event) => Number(event.eventDate.split("-")[1]) === monthIndex);
+        } else if (year) {
+            result = result.filter((event) => Number(event.eventDate.split("-")[0]) === Number(year));
+        }
+
+        if (order) {
+            result.sort((left, right) => order === "A-Z"
+                ? left.eventName.localeCompare(right.eventName)
+                : right.eventName.localeCompare(left.eventName));
+        }
+        if (byTime) {
+            result.sort((left, right) => {
+                const leftSchedule = `${left.eventDate}T${left.eventStartTime ?? ""}`;
+                const rightSchedule = `${right.eventDate}T${right.eventStartTime ?? ""}`;
+                return byTime === "latest"
+                    ? rightSchedule.localeCompare(leftSchedule)
+                    : leftSchedule.localeCompare(rightSchedule);
+            });
+        }
+        setEventArray(result);
     };
-    
-    const applyAllFilters = async ( order: "A-Z" | "Z-A" | null,  month: string | null,  year: string | null, byTime: "latest" | "earliest" | null, query: string ) => {
-        await useViewAllEvents(async (allEvents: Event[]) => {
-            setError("");
-            
-            let result = [...allEvents];
-            
-            if (query.trim() !== "") {
-                const searchedEvents = await useSearchEvents(query.trim(), setError);
-                const searchedIds = new Set(searchedEvents.map((event) => event.id));
-                result = result.filter((event) => searchedIds.has(event.id));
-            }
-            
-            if (month && year) {
-                const monthIndex = MONTHS.indexOf(month);
-                if (monthIndex === -1) {
-                    result = [];
-                } else {
-                    result = result.filter((event) => {
-                        const { year: eYear, monthIndex: eMonthIndex } = parseYMD(event.eventDate);
-                        return eYear === Number(year) && eMonthIndex === monthIndex;
-                    });
-                }
-            } else if (month && !year) {
-                const monthIndex = MONTHS.indexOf(month);
-                result = result.filter((event) => parseYMD(event.eventDate).monthIndex === monthIndex);
-            } else if (!month && year) {
-                result = result.filter((event) => parseYMD(event.eventDate).year === Number(year));
-            }
-            
-            if (order) {
-                result.sort((a, b) =>
-                    order === "A-Z"
-                        ? a.eventName.localeCompare(b.eventName)
-                        : b.eventName.localeCompare(a.eventName)
-                );
-            }
-            
-            if (byTime) {
-                result.sort((a, b) =>
-                    byTime === "latest"
-                        ? new Date(b.eventDate).getTime() - new Date(a.eventDate).getTime()
-                        : new Date(a.eventDate).getTime() - new Date(b.eventDate).getTime()
-                );
-            }
-            
-            result = result.filter((event) => event.eventDate >= localDateString(new Date()));
-            
-            setEventArray(result);
-        }, setError);
-    };
-    
+
     const handleApplyFilters = async (
         sortAlphabetical: "A-Z" | "Z-A" | null,
         month: string | null,
         year: string | null,
-        byTime: "latest" | "earliest" | null
+        byTime: "latest" | "earliest" | null,
     ) => {
         setSelectedOrder(sortAlphabetical);
         setSelectedMonth(month);
         setSelectedYear(year);
         setSelectedByTime(byTime);
-        
-        await applyAllFilters(sortAlphabetical, month, year, byTime, isOnSearch ? searchQuery : "");
+        applyAllFilters(sortAlphabetical, month, year, byTime, isOnSearch ? searchQuery : "");
     };
-    
-    
-    const handleSearch = async () => {
-        if (searchQuery.trim() === "") {
-            setIsOnSearch(false);
-            setSearchQuery("");
-            await applyAllFilters(selectedOrder, selectedMonth, selectedYear, selectedByTime, "");
-            return;
-        }
-        
-        setIsOnSearch(true);
-        await applyAllFilters(selectedOrder, selectedMonth, selectedYear, selectedByTime, searchQuery);
+
+    const handleSearch = () => {
+        const query = searchQuery.trim();
+        setIsOnSearch(Boolean(query));
+        applyAllFilters(selectedOrder, selectedMonth, selectedYear, selectedByTime, query);
     };
-    
-    const handleClearSearch = async () => {
+
+    const handleClearSearch = () => {
         setSearchQuery("");
         setIsOnSearch(false);
         setShowViewCard(false);
-        setError("");
-        await applyAllFilters(selectedOrder, selectedMonth, selectedYear, selectedByTime, "");
-    }
-    
-    
-    return(
+        applyAllFilters(selectedOrder, selectedMonth, selectedYear, selectedByTime, "");
+    };
+
+    return (
         <div className="min-h-screen bg-slate-100">
             <Header title="Upcoming Events" path="/student-dashboard" />
-            <div className="max-w-full mx-auto p-6">
-                <SearchBar handleSearch={handleSearch} setSearchQuery={setSearchQuery} searchQuery={searchQuery} handleClearSearch={handleClearSearch} isOnSearch={isOnSearch} handleFilterClick={() => setShowFilter(true)} />
+            <main className="max-w-full p-6">
+                <SearchBar
+                    handleSearch={handleSearch}
+                    setSearchQuery={setSearchQuery}
+                    searchQuery={searchQuery}
+                    handleClearSearch={handleClearSearch}
+                    isOnSearch={isOnSearch}
+                    handleFilterClick={() => setShowFilter(true)}
+                />
                 {showCalendar && <Calendar isAdmin={false} onClose={() => setShowCalendar(false)} refreshEvents={eventArray} />}
-                <p className="text-red-600 text-sm">{error}</p>
-                
-                
-                <div className="mt-3 mb-3 flex items-center justify-between">
-                    <button onClick={() => {showCalendar ? setShowCalendar(false) : setShowCalendar(true)}}>
-                        <CalendarDays className="w-5 h-5" />
+                {error && <p role="alert" className="mt-3 text-sm text-red-700">{error}</p>}
+
+                <div className="mb-3 mt-3 flex items-center justify-between">
+                    <button aria-label="Toggle event calendar" onClick={() => setShowCalendar((current) => !current)}>
+                        <CalendarDays className="h-5 w-5" />
                     </button>
-                    
-                    {!isOnSearch &&
-                        <button onClick={() => setShowFilter(true)}>
-                            <Ellipsis className="w-5 h-5" />
-                        </button>
-                    }
+                    {!isOnSearch && <button aria-label="Open event filters" onClick={() => setShowFilter(true)}><Ellipsis className="h-5 w-5" /></button>}
                 </div>
-                
-                
-                <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-5 mt-4">
-                    {eventArray.filter((event) => event.isArchived === false).length > 0 ? (
-                        eventArray.filter((event) => event.isArchived === false).map((event: Event) => (
-                            <EventCard key={event.id} event={event} onLoadView={() => {setSelectedEvent(event), setShowViewCard(true)}} isOnArchivedPage={false} isAdmin={false} />
-                        ))
-                    ) : (
-                        <p>No events found.</p>
-                    )}
+
+                <div className="mt-4 grid grid-cols-1 gap-5 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
+                    {eventArray.length > 0 ? eventArray.map((event) => (
+                        <EventCard
+                            key={event.id}
+                            event={event}
+                            onLoadView={() => {
+                                setSelectedEvent(event);
+                                setShowViewCard(true);
+                            }}
+                            isOnArchivedPage={false}
+                            isAdmin={false}
+                        />
+                    )) : <p className="col-span-full py-10 text-center text-sm text-slate-500">No upcoming events found.</p>}
                 </div>
                 {showFilter && (
                     <EventFilterOptions
@@ -195,9 +179,8 @@ export const EventsPage = () => {
                         setSelectedByTime={setSelectedByTime}
                     />
                 )}
-                
-                {showViewCard && selectedEvent && <ViewEventCard event={selectedEvent}  onClose={() => setShowViewCard(false)} />}
-            </div>
+                {showViewCard && selectedEvent && <ViewEventCard event={selectedEvent} onClose={() => setShowViewCard(false)} />}
+            </main>
         </div>
-    )
-}
+    );
+};

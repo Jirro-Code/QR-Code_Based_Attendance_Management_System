@@ -1,9 +1,11 @@
 import { ChevronRight, ChevronLeft} from "lucide-react";
 import { useState, useEffect } from "react";
 import { CancelButton } from "./Button";
-import { useView } from "../hooks/useView.ts";
 import { type Event } from "../services/events.ts";
+import { getAllEvents } from "../services/events.ts";
+import { ApiError } from "../services/error.ts";
 import { EventDayViewCard } from "./cards/ViewCards/EventDayViewCard.tsx";
+import { getManilaDate } from "../utils/eventSchedule.ts";
 
 type CalendarProps = {
     isAdmin: boolean;
@@ -13,30 +15,28 @@ type CalendarProps = {
 };
 
 export const Calendar = ({ isAdmin, isArchived, onClose, refreshEvents }: CalendarProps) => {
-    const { useViewAllEvents } = useView();
     const [events, setEvents] = useState<Event[]>([]);
-    const [currentMonth, setCurrentMonth] = useState(new Date().getMonth() + 1);
-    const [currentYear, setCurrentYear] = useState(new Date().getFullYear());
+    const [currentMonth, setCurrentMonth] = useState(() => Number(getManilaDate().split("-")[1]));
+    const [currentYear, setCurrentYear] = useState(() => Number(getManilaDate().split("-")[0]));
     const [error, setError] = useState<string>("");
     const [selectedDay, setSelectedDay] = useState<number | null>(null);
     
     useEffect(() => {
         const fetchEvents = async () => {
             try {
-                await useViewAllEvents(setEvents, setError);
-            } catch (error) {
-                setError("Failed to fetch events");
+                const response = await getAllEvents();
+                setEvents(response.events as Event[]);
+            } catch (cause) {
+                if (cause instanceof ApiError && cause.status === 404) {
+                    setEvents([]);
+                    return;
+                }
+                setError(cause instanceof ApiError ? cause.message : "Failed to fetch events.");
+                console.error("Error fetching calendar events:", cause);
             }
         };
-        fetchEvents();
+        void fetchEvents();
     }, [refreshEvents]);
-    
-    const localDateString = (date: Date) => {
-        const year = date.getFullYear();
-        const month = String(date.getMonth() + 1).padStart(2, "0");
-        const day = String(date.getDate()).padStart(2, "0");
-        return `${year}-${month}-${day}`;
-    }
     
     const monthNames = [
         "January", "February", "March", "April", "May", "June",
@@ -53,29 +53,29 @@ export const Calendar = ({ isAdmin, isArchived, onClose, refreshEvents }: Calend
     
     const getEventsForDay = (day: number, month: number, year: number) => {
         return events.filter((event) => {
-            const eventDate = new Date(event.eventDate);
+            const [eventYear, eventMonth, eventDay] = event.eventDate.split("-").map(Number);
             return (
                 !isArchived ? ( 
                     isAdmin ?(
-                        eventDate.getDate() === day &&
-                        eventDate.getMonth() + 1 === month &&
-                        eventDate.getFullYear() === year &&
+                        eventDay === day &&
+                        eventMonth === month &&
+                        eventYear === year &&
                         !event.isArchived
                     ) 
                     : 
                     (
-                        eventDate.getDate() === day &&
-                        eventDate.getMonth() + 1 === month &&
-                        eventDate.getFullYear() === year &&
-                        eventDate >= new Date(localDateString(new Date())) &&
+                        eventDay === day &&
+                        eventMonth === month &&
+                        eventYear === year &&
+                        event.eventDate >= getManilaDate() &&
                         !event.isArchived
                     ) 
                 )
                 :                
                 (
-                    eventDate.getDate() === day &&
-                    eventDate.getMonth() + 1 === month &&
-                    eventDate.getFullYear() === year &&
+                    eventDay === day &&
+                    eventMonth === month &&
+                    eventYear === year &&
                     event.isArchived
                 )
             );
@@ -83,11 +83,11 @@ export const Calendar = ({ isAdmin, isArchived, onClose, refreshEvents }: Calend
     };
     
     const isToday = (day: number, month: number, year: number) => {
-        const today = new Date();
+        const [todayYear, todayMonth, todayDay] = getManilaDate().split("-").map(Number);
         return (
-            today.getDate() === day &&
-            today.getMonth() + 1 === month &&
-            today.getFullYear() === year
+            todayDay === day &&
+            todayMonth === month &&
+            todayYear === year
         );
     };
     

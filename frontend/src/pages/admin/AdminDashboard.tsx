@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { type User } from "../../services/users.ts";
 import { Navbar } from "../../components/Navbar.tsx";
-import { ScanSquare, CalendarPlus2, Calendars, Users, SquareArrowOutUpRight, Folders, UserPlus } from 'lucide-react';
+import { ScanSquare, Calendars, Users, SquareArrowOutUpRight, Folders, UserPlus } from 'lucide-react';
 import { SelectionCard } from "../../components/cards/SelectionCard.tsx";
 
 export const AdminDashboard = () => {
@@ -87,27 +87,6 @@ export const AdminDashboard = () => {
                         
                         <p className="mt-2 text-sm leading-6 text-slate-500">
                             View and manage school events.
-                        </p>
-                        
-                        <div className="mt-5 text-sm font-semibold text-blue-800 transition group-hover:text-blue-900 flex items-center gap-1">
-                            <SquareArrowOutUpRight /> Open
-                        </div>
-                    </button>
-                    
-                    
-                    <button
-                        onClick={() => navigate("/create-event")}
-                        className="group rounded-2xl border border-slate-200 bg-white p-4 sm:p-6 text-left shadow-sm transition duration-200 hover:-translate-y-1 hover:border-blue-200 hover:shadow-xl">
-                        <div className="mb-5 flex h-9 w-9 sm:h-12 sm:w-12 items-center justify-center rounded-xl bg-blue-100 text-sm font-semibold text-blue-700">
-                            <CalendarPlus2 size={20} />
-                        </div>
-                        
-                        <h2 className="text-lg font-bold text-slate-900">
-                            New Event
-                        </h2>
-                        
-                        <p className="mt-2 text-sm leading-6 text-slate-500">
-                            Create a new school event.
                         </p>
                         
                         <div className="mt-5 text-sm font-semibold text-blue-800 transition group-hover:text-blue-900 flex items-center gap-1">

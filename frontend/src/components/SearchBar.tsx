@@ -1,4 +1,4 @@
-import { SlidersHorizontal, X } from "lucide-react"
+import { Search, SlidersHorizontal, X } from "lucide-react";
 import { useRef, useState } from "react";
 
 type SearchBarProps = {
@@ -7,11 +7,13 @@ type SearchBarProps = {
     searchQuery: string;
     isOnSearch: boolean;
     handleClearSearch: () => void;
-    handleFilterClick: () => void;
+    handleFilterClick?: () => void;
+    placeholder?: string;
+    showSubmit?: boolean;
 };
 
-export const SearchBar = ({ handleSearch, setSearchQuery, searchQuery, isOnSearch, handleClearSearch, handleFilterClick }: SearchBarProps) => {   
-    const [isFocused, setIsFocused] = useState<boolean>(false);
+export const SearchBar = ({ handleSearch, setSearchQuery, searchQuery, isOnSearch, handleClearSearch, handleFilterClick, placeholder = "Search...", showSubmit = true }: SearchBarProps) => {
+    const [isFocused, setIsFocused] = useState(false);
     const inputRef = useRef<HTMLInputElement>(null);
     
     const preventBlur = (e: React.PointerEvent) => e.preventDefault();
@@ -19,54 +21,54 @@ export const SearchBar = ({ handleSearch, setSearchQuery, searchQuery, isOnSearc
     const onSubmit = (e: React.FormEvent) => {
         e.preventDefault();
         handleSearch();
-        setIsFocused(false);
         inputRef.current?.blur();
     };
     
     return(
-        <form className="flex items-center gap-1 relative"  onSubmit={onSubmit}>
-            <input
-                ref={inputRef}
-                onFocus={() => setIsFocused(true)}
-                onBlur={() => setIsFocused(false)}
-                type="text" 
-                value={searchQuery}
-                placeholder="Search..."
-                onChange={(e) => setSearchQuery(e.target.value)}
-                className="border border-gray-300 rounded-l pl-2 pr-8 py-2 focus:outline-none focus:ring-1 focus:ring-gray-500 w-0 grow"
-            />
-            
-            {isOnSearch && (
-                <button
-                    className="absolute right-22 top-1/2 -translate-y-1/2"
-                    type="button"
-                    onPointerDown={preventBlur}
-                    onClick={handleClearSearch}
-                >
-                    <span className="flex items-center justify-center w-5 h-5 rounded-2xl bg-gray-400 hover:text-gray-600">
-                        <X className="text-white" size={14} />
-                    </span>
-                </button>
-            )}
-            
-            {(!isOnSearch || isFocused) && (
+        <form className="flex w-full items-center gap-2" onSubmit={onSubmit}>
+            <label className="relative min-w-0 flex-1">
+                <span className="sr-only">Search</span>
+                <Search size={17} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+                <input
+                    ref={inputRef}
+                    onFocus={() => setIsFocused(true)}
+                    onBlur={() => setIsFocused(false)}
+                    type="text"
+                    value={searchQuery}
+                    placeholder={placeholder}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    className="w-full rounded-lg border border-slate-300 bg-white py-2.5 pl-9 pr-10 text-sm outline-none transition focus:border-slate-600 focus:ring-2 focus:ring-slate-200"
+                />
+                {isOnSearch && (
+                    <button
+                        aria-label="Clear search"
+                        className="absolute right-3 top-1/2 -translate-y-1/2 rounded-full p-1 text-slate-500 hover:bg-slate-100 hover:text-slate-800"
+                        type="button"
+                        onPointerDown={preventBlur}
+                        onClick={handleClearSearch}
+                    >
+                        <X size={15} />
+                    </button>
+                )}
+            </label>
+            {showSubmit && (!isOnSearch || isFocused) && (
                 <button
                     type="submit"
                     onPointerDown={preventBlur}
-                    className="bg-blue-800 text-white px-4 py-2 rounded-r hover:bg-blue-900 focus:outline-none"
+                    className="rounded-lg border border-slate-300 bg-white px-4 py-2.5 text-sm font-medium text-slate-700 transition hover:bg-slate-50 focus:outline-none focus:ring-2 focus:ring-slate-200"
                 >
                     Search
                 </button>
             )}
-            
-            {isOnSearch && !isFocused && (
-                <button 
+            {handleFilterClick && isOnSearch && !isFocused && (
+                <button
+                    aria-label="Open filters"
                     onClick={handleFilterClick}
                     type="button"
                     onPointerDown={preventBlur}
-                    className="bg-gray-200 text-gray-800 px-7 py-2.5 rounded-r hover:bg-gray-300 focus:outline-none"
+                    className="rounded-lg border border-slate-300 bg-white p-2.5 text-slate-700 transition hover:bg-slate-50 focus:outline-none focus:ring-2 focus:ring-slate-200"
                 >
-                    <SlidersHorizontal className="w-5 h-5" />
+                    <SlidersHorizontal className="h-5 w-5" />
                 </button>
             )}
         </form>

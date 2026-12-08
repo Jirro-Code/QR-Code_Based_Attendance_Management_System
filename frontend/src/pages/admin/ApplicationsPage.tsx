@@ -1,20 +1,14 @@
-import { useCallback, useEffect, useState } from "react";
-import { ArrowLeft, ExternalLink, RefreshCw, Search, Trash2 } from "lucide-react";
+import { useState } from "react";
+import { ArrowLeft, ExternalLink, RefreshCw, Trash2 } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { Navbar } from "../../components/Navbar";
+import { SearchBar } from "../../components/SearchBar";
+import { ApplicationApprovalCard } from "../../components/cards/ApplicationCards/ApplicationApprovalCard";
+import { ApplicationRejectionCard } from "../../components/cards/ApplicationCards/ApplicationRejectionCard";
+import { ApplicationDeletionCard } from "../../components/cards/ApplicationCards/ApplicationDeletionCard";
 import { useCurrentUser } from "../../hooks/useCurrentUser";
-import { ApiError } from "../../services/error";
-import {
-    approveApplication,
-    deleteRejectedApplication,
-    getApplication,
-    getApplications,
-    rejectApplication,
-    retryRejectionEmail,
-    type ApplicationRecord,
-    type ApplicationStatus,
-    type ApplicationType,
-} from "../../services/applications";
+import { useApplicants } from "../../hooks/useApplicants";
+import type { ApplicationRecord, ApplicationStatus, ApplicationType } from "../../services/applications";
 import type { User } from "../../services/users";
 
 const statusClass: Record<ApplicationStatus, string> = {
@@ -38,96 +32,61 @@ const formatDateTime = (dateString: string) => {
 const ApplicationsPage = ({ type }: { type: ApplicationType }) => {
     const navigate = useNavigate();
     const [adminData, setAdminData] = useState<Partial<User>>({ role: "admin" });
-    const [applications, setApplications] = useState<ApplicationRecord[]>([]);
     const [status, setStatus] = useState<ApplicationStatus | "all">("all");
     const [search, setSearch] = useState("");
     const [selected, setSelected] = useState<ApplicationRecord | null>(null);
     const [isLoadingDetails, setIsLoadingDetails] = useState(false);
     const [largeImage, setLargeImage] = useState<"profile" | "id" | null>(null);
-    const [loading, setLoading] = useState(true);
-    const [busyId, setBusyId] = useState("");
-    const [error, setError] = useState("");
-    const [notice, setNotice] = useState("");
+    const [pendingDecision, setPendingDecision] = useState<{
+        action: "approve" | "reject" | "delete";
+        application: ApplicationRecord;
+    } | null>(null);
+    const {
+        applications,
+        loading,
+        busyId,
+        error,
+        notice,
+        loadDetails,
+        performAction,
+        clearError,
+    } = useApplicants(type, status, search);
 
     useCurrentUser("/admin-login", setAdminData);
-
-    const refresh = useCallback(async () => {
-        setLoading(true);
-        setError("");
-        try {
-            const result = await getApplications(type, status, search.trim());
-            setApplications(result.applications);
-        } catch (requestError) {
-            setError(requestError instanceof ApiError ? requestError.message : "Unable to load applications.");
-        } finally {
-            setLoading(false);
-        }
-    }, [type, status, search]);
-
-    useEffect(() => {
-        const timer = window.setTimeout(() => void refresh(), search ? 250 : 0);
-        return () => window.clearTimeout(timer);
-    }, [refresh, search]);
 
     const openDetails = async (application: ApplicationRecord) => {
         setSelected(application);
         setIsLoadingDetails(true);
-        setError("");
+        clearError();
         try {
-            const result = await getApplication(type, application.id);
-            setSelected(result.application);
-        } catch (requestError) {
-            setError(requestError instanceof ApiError ? requestError.message : "Unable to load application details.");
+            const result = await loadDetails(application.id);
+            if (result) setSelected(result);
         } finally {
             setIsLoadingDetails(false);
         }
     };
 
-    const runAction = async (application: ApplicationRecord, action: "approve" | "reject" | "delete" | "retry") => {
-        setError("");
-        setNotice("");
-        if (action === "approve" && !window.confirm(`Approve ${application.completeName}'s application and create their account?`)) return;
-        if (action === "delete" && !window.confirm(`Permanently delete ${application.completeName}'s rejected application and both uploaded images? This cannot be undone.`)) return;
-
-        let rejectionReason = "";
-        if (action === "reject") {
-            const reason = window.prompt(`Enter a specific rejection reason for ${application.completeName}:`);
-            if (reason === null) return;
-            rejectionReason = reason.trim();
-            if (!rejectionReason) {
-                setError("A rejection reason is required.");
-                return;
-            }
-            if (!window.confirm(`Reject this application with the reason: "${rejectionReason}"?`)) return;
+    const runAction = (application: ApplicationRecord, action: "approve" | "reject" | "delete" | "retry") => {
+        if (action === "approve" || action === "reject" || action === "delete") {
+            clearError();
+            setPendingDecision({ action, application });
+            return;
         }
 
-        setBusyId(application.id);
-        try {
-            if (action === "approve") await approveApplication(type, application.id);
-            let notificationFailed = false;
-            if (action === "reject") {
-                const response = await rejectApplication(type, application.id, rejectionReason);
-                const result = await response.json() as { notificationStatus?: string };
-                notificationFailed = result.notificationStatus === "failed";
-            }
-            if (action === "delete") await deleteRejectedApplication(type, application.id);
-            if (action === "retry") await retryRejectionEmail(type, application.id);
-            setNotice(action === "reject"
-                ? notificationFailed
-                    ? "Application rejected, but its email failed. Use Retry email to try again."
-                    : "Application rejected and the applicant was notified."
-                : action === "retry"
-                    ? "Rejection email sent."
-                    : action === "delete"
-                        ? "Rejected application and ID picture deleted."
-                        : "Application approved and account created.");
-            if (selected?.id === application.id) setSelected(null);
-            await refresh();
-        } catch (requestError) {
-            setError(requestError instanceof ApiError ? requestError.message : "The requested action could not be completed.");
-        } finally {
-            setBusyId("");
+
+        void performAction(application, action).then((succeeded) => {
+            if (succeeded && selected?.id === application.id) setSelected(null);
+        });
+    };
+
+    const confirmDecision = async (reason?: string) => {
+        if (!pendingDecision) return false;
+        const succeeded = await performAction(pendingDecision.application, pendingDecision.action, reason);
+        if (succeeded) {
+            if (selected?.id === pendingDecision.application.id) setSelected(null);
+            setPendingDecision(null);
         }
+        return succeeded;
     };
 
     const title = type === "student" ? "Student Applications" : "Admin Applications";
@@ -135,7 +94,7 @@ const ApplicationsPage = ({ type }: { type: ApplicationType }) => {
     return (
         <div className="min-h-screen bg-slate-100">
             <Navbar dashPath="/admin-dashboard" profilePath="/admin-profile" user={adminData} />
-            <main className="mx-auto max-w-7xl px-4 py-8 sm:px-6">
+            <main className="mx-auto max-w-7xl px-4 py-6 sm:px-6">
                 <button onClick={() => navigate("/admin-dashboard")} className="mb-5 inline-flex items-center gap-2 text-sm font-medium text-slate-600 hover:text-slate-950">
                     <ArrowLeft size={17} /> Admin dashboard
                 </button>
@@ -145,16 +104,17 @@ const ApplicationsPage = ({ type }: { type: ApplicationType }) => {
                         <p className="mt-2 text-sm text-slate-600">Search, review submitted information, and manage application decisions.</p>
                     </div>
                     <div className="flex flex-col gap-3 sm:flex-row">
-                        <label className="relative">
-                            <span className="sr-only">Search applications</span>
-                            <Search size={17} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-                            <input
-                                className="w-full rounded-lg border border-slate-300 bg-white py-2.5 pl-9 pr-3 text-sm outline-none focus:border-slate-600 sm:w-72"
+                        <div className="w-full sm:w-80">
+                            <SearchBar
+                                handleSearch={() => undefined}
+                                searchQuery={search}
+                                setSearchQuery={setSearch}
+                                isOnSearch={search.length > 0}
+                                handleClearSearch={() => setSearch("")}
                                 placeholder="Search name, email, ID..."
-                                value={search}
-                                onChange={(event) => setSearch(event.target.value)}
+                                showSubmit={false}
                             />
-                        </label>
+                        </div>
                         <label>
                             <span className="sr-only">Filter by application status</span>
                             <select className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm" value={status} onChange={(event) => setStatus(event.target.value as ApplicationStatus | "all")}>
@@ -167,8 +127,8 @@ const ApplicationsPage = ({ type }: { type: ApplicationType }) => {
                     </div>
                 </div>
 
-                {error && <p role="alert" className="mt-5 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">{error}</p>}
-                {notice && <p role="status" className="mt-5 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">{notice}</p>}
+                {error && !pendingDecision && <p role="alert" className="mt-5 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">{error}</p>}
+                {notice && <p role="status" className={`mt-5 rounded-lg border px-4 py-3 text-sm ${notice.kind === "warning" ? "border-amber-200 bg-amber-50 text-amber-800" : "border-emerald-200 bg-emerald-50 text-emerald-800"}`}>{notice.message}</p>}
 
                 <section className="mt-6 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
                     {loading ? (
@@ -203,12 +163,12 @@ const ApplicationsPage = ({ type }: { type: ApplicationType }) => {
                                                 <div className="flex flex-wrap gap-2">
                                                     <button onClick={() => void openDetails(application)} className="rounded-md border border-slate-300 px-2.5 py-1.5 font-medium text-slate-700 hover:bg-slate-50">Details</button>
                                                     {application.status === "pending" && <>
-                                                        <button disabled={busyId === application.id} onClick={() => void runAction(application, "approve")} className="rounded-md bg-emerald-700 px-2.5 py-1.5 font-medium text-white hover:bg-emerald-800 disabled:opacity-50">Approve</button>
-                                                        <button disabled={busyId === application.id} onClick={() => void runAction(application, "reject")} className="rounded-md bg-red-700 px-2.5 py-1.5 font-medium text-white hover:bg-red-800 disabled:opacity-50">Reject</button>
+                                                        <button disabled={busyId !== null} onClick={() => void runAction(application, "approve")} className="rounded-md bg-emerald-700 px-2.5 py-1.5 font-medium text-white hover:bg-emerald-800 disabled:opacity-50">Approve</button>
+                                                        <button disabled={busyId !== null} onClick={() => void runAction(application, "reject")} className="rounded-md bg-red-700 px-2.5 py-1.5 font-medium text-white hover:bg-red-800 disabled:opacity-50">Reject</button>
                                                     </>}
                                                     {application.status === "rejected" && <>
-                                                        {application.rejectionEmailStatus !== "sent" && <button title="Retry rejection email" disabled={busyId === application.id} onClick={() => void runAction(application, "retry")} className="rounded-md border border-slate-300 p-1.5 text-slate-700 hover:bg-slate-50 disabled:opacity-50"><RefreshCw size={16} /></button>}
-                                                        <button title="Delete rejected application" disabled={busyId === application.id} onClick={() => void runAction(application, "delete")} className="rounded-md border border-red-200 p-1.5 text-red-700 hover:bg-red-50 disabled:opacity-50"><Trash2 size={16} /></button>
+                                                        {application.rejectionEmailStatus !== "sent" && <button title="Retry rejection email" disabled={busyId !== null} onClick={() => void runAction(application, "retry")} className="rounded-md border border-slate-300 p-1.5 text-slate-700 hover:bg-slate-50 disabled:opacity-50"><RefreshCw size={16} /></button>}
+                                                        <button title="Delete rejected application" disabled={busyId !== null} onClick={() => void runAction(application, "delete")} className="rounded-md border border-red-200 p-1.5 text-red-700 hover:bg-red-50 disabled:opacity-50"><Trash2 size={16} /></button>
                                                     </>}
                                                 </div>
                                             </td>
@@ -222,7 +182,7 @@ const ApplicationsPage = ({ type }: { type: ApplicationType }) => {
             </main>
 
             {selected && (
-                <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/50 p-4" onMouseDown={(event) => {
+                <div className="fixed inset-0 z-60 flex items-center justify-center bg-black/50 p-4" onMouseDown={(event) => {
                     if (event.target === event.currentTarget) setSelected(null);
                 }}>
                     <section role="dialog" aria-modal="true" aria-labelledby="application-detail-title" className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-2xl bg-white p-5 shadow-xl sm:p-7">
@@ -236,9 +196,9 @@ const ApplicationsPage = ({ type }: { type: ApplicationType }) => {
                         {isLoadingDetails ? <p className="py-8 text-center text-slate-500">Loading details...</p> : (
                             <>
                                 <dl className="mt-5 grid grid-cols-1 gap-4 sm:grid-cols-2">
-                                    <div><dt className="text-xs font-semibold uppercase text-slate-500">Complete name</dt><dd className="mt-1 break-words">{selected.completeName}</dd></div>
-                                    <div><dt className="text-xs font-semibold uppercase text-slate-500">Email</dt><dd className="mt-1 break-words">{selected.email}</dd></div>
-                                    {type === "admin" && <div><dt className="text-xs font-semibold uppercase text-slate-500">Username</dt><dd className="mt-1 break-words">{selected.username}</dd></div>}
+                                    <div><dt className="text-xs font-semibold uppercase text-slate-500">Complete name</dt><dd className="mt-1 wrap-break-word">{selected.completeName}</dd></div>
+                                    <div><dt className="text-xs font-semibold uppercase text-slate-500">Email</dt><dd className="mt-1 wrap-break-word">{selected.email}</dd></div>
+                                    {type === "admin" && <div><dt className="text-xs font-semibold uppercase text-slate-500">Username</dt><dd className="mt-1 wrap-break-word">{selected.username}</dd></div>}
                                     {type === "student" && <>
                                         <div><dt className="text-xs font-semibold uppercase text-slate-500">LRN</dt><dd className="mt-1">{selected.studentLRN}</dd></div>
                                         <div><dt className="text-xs font-semibold uppercase text-slate-500">Student ID</dt><dd className="mt-1">{selected.studentId}</dd></div>
@@ -251,7 +211,7 @@ const ApplicationsPage = ({ type }: { type: ApplicationType }) => {
                                     {selected.rejectedAt && <div className="sm:col-span-2"><dt className="text-xs font-semibold uppercase text-slate-500">Rejection reason</dt><dd className="mt-1 whitespace-pre-wrap">{selected.rejectionReason}</dd></div>}
                                     {selected.status === "rejected" && <div className="sm:col-span-2">
                                         <dt className="text-xs font-semibold uppercase text-slate-500">Rejection email</dt>
-                                        <dd className="mt-1 text-sm">Status: {selected.rejectionEmailStatus}; attempts: {selected.rejectionEmailAttempts}; sent: {formatDateTime(selected.rejectionEmailSentAt!)}</dd>
+                                        <dd className="mt-1 text-sm">Status: {selected.rejectionEmailStatus}; attempts: {selected.rejectionEmailAttempts}; sent: {selected.rejectionEmailSentAt ? formatDateTime(selected.rejectionEmailSentAt) : "Not sent"}</dd>
                                         {selected.rejectionEmailLastError && <dd className="mt-1 text-sm text-red-700">{selected.rejectionEmailLastError}</dd>}
                                     </div>}
                                 </dl>
@@ -275,12 +235,12 @@ const ApplicationsPage = ({ type }: { type: ApplicationType }) => {
                                 </div>
                                 <div className="mt-6 flex flex-wrap justify-end gap-2 border-t border-slate-100 pt-4">
                                     {selected.status === "pending" && <>
-                                        <button disabled={busyId === selected.id} onClick={() => void runAction(selected, "reject")} className="rounded-lg border border-red-200 px-4 py-2 font-semibold text-red-700 hover:bg-red-50 disabled:opacity-50">Reject</button>
-                                        <button disabled={busyId === selected.id} onClick={() => void runAction(selected, "approve")} className="rounded-lg bg-emerald-700 px-4 py-2 font-semibold text-white hover:bg-emerald-800 disabled:opacity-50">Approve</button>
+                                        <button disabled={busyId !== null} onClick={() => void runAction(selected, "reject")} className="rounded-lg border border-red-200 px-4 py-2 font-semibold text-red-700 hover:bg-red-50 disabled:opacity-50">Reject</button>
+                                        <button disabled={busyId !== null} onClick={() => void runAction(selected, "approve")} className="rounded-lg bg-emerald-700 px-4 py-2 font-semibold text-white hover:bg-emerald-800 disabled:opacity-50">Approve</button>
                                     </>}
                                     {selected.status === "rejected" && <>
-                                        {selected.rejectionEmailStatus !== "sent" && <button disabled={busyId === selected.id} onClick={() => void runAction(selected, "retry")} className="rounded-lg border border-slate-300 px-4 py-2 font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50">Retry email</button>}
-                                        <button disabled={busyId === selected.id} onClick={() => void runAction(selected, "delete")} className="rounded-lg bg-red-700 px-4 py-2 font-semibold text-white hover:bg-red-800 disabled:opacity-50">Delete permanently</button>
+                                        {selected.rejectionEmailStatus !== "sent" && <button disabled={busyId !== null} onClick={() => void runAction(selected, "retry")} className="rounded-lg border border-slate-300 px-4 py-2 font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50">Retry email</button>}
+                                        <button disabled={busyId !== null} onClick={() => void runAction(selected, "delete")} className="rounded-lg bg-red-700 px-4 py-2 font-semibold text-white hover:bg-red-800 disabled:opacity-50">Delete permanently</button>
                                     </>}
                                 </div>
                             </>
@@ -288,8 +248,53 @@ const ApplicationsPage = ({ type }: { type: ApplicationType }) => {
                     </section>
                 </div>
             )}
+            {pendingDecision?.action === "approve" && (
+                <ApplicationApprovalCard
+                    applicantName={pendingDecision.application.completeName}
+                    applicationType={type === "student" ? "student" : "admin"}
+                    isSubmitting={busyId === pendingDecision.application.id}
+                    error={error}
+                    onConfirm={() => confirmDecision()}
+                    onClose={() => {
+                        if (busyId === null) {
+                            clearError();
+                            setPendingDecision(null);
+                        }
+                    }}
+                />
+            )}
+            {pendingDecision?.action === "reject" && (
+                <ApplicationRejectionCard
+                    applicantName={pendingDecision.application.completeName}
+                    applicationType={type === "student" ? "student" : "admin"}
+                    isSubmitting={busyId === pendingDecision.application.id}
+                    error={error}
+                    onConfirm={(reason) => confirmDecision(reason)}
+                    onClose={() => {
+                        if (busyId === null) {
+                            clearError();
+                            setPendingDecision(null);
+                        }
+                    }}
+                />
+            )}
+            {pendingDecision?.action === "delete" && (
+                <ApplicationDeletionCard
+                    applicantName={pendingDecision.application.completeName}
+                    applicationType={type === "student" ? "student" : "admin"}
+                    isSubmitting={busyId === pendingDecision.application.id}
+                    error={error}
+                    onConfirm={() => confirmDecision()}
+                    onClose={() => {
+                        if (busyId === null) {
+                            clearError();
+                            setPendingDecision(null);
+                        }
+                    }}
+                />
+            )}
             {largeImage && selected && (
-                <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/90 p-4" onClick={() => setLargeImage(null)}>
+                <div className="fixed inset-0 z-70 flex items-center justify-center bg-black/90 p-4" onClick={() => setLargeImage(null)}>
                     <img
                         src={largeImage === "profile" ? selected.profilePictureUrl ?? undefined : selected.idPictureUrl}
                         alt={`${selected.completeName} ${largeImage === "profile" ? "profile" : "ID"} picture enlarged`}

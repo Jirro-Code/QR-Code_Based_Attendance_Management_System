@@ -30,7 +30,10 @@ export const EventAttendanceCard = ({ event, isArchived, onView }: EventAttendan
                 </div>
                 
                 <div className="flex items-center gap-1 p-3 mb-2 sm:mb-6">
-                    <p className="text-sm text-gray-600">{formatDate(event.eventDate)}</p>
+                    <p className="text-sm text-gray-600">
+                        {formatDate(event.eventDate)}
+                        {event.eventStartTime ? ` · ${event.eventStartTime.slice(0, 5)}${event.eventEndTime ? `–${event.eventEndTime.slice(0, 5)}` : ""} PHT` : ""}
+                    </p>
                 </div>
             </div>
         </div>

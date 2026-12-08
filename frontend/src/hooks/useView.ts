@@ -409,7 +409,7 @@ export const useView = () => {
             throw e;
         }
     }
-    
+
     const useViewAllEventsWithArchivedAttendanceRecords = async (setEventArray: (events: Event[]) => void, setError: React.Dispatch<React.SetStateAction<string>>) => {
         try {
             const data = await getAllArchivedEventWithAttendance();

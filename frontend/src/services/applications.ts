@@ -32,7 +32,25 @@ export type ApplicationRecord = {
     submittedAt: string;
 };
 
+export type ApplicationSubmissionLimit = {
+    limit: number;
+    submissionCount: number;
+    remaining: number;
+    resetAt: string;
+    message: string | null;
+};
+
 const responseJson = async <T>(response: Response) => response.json() as Promise<T>;
+
+export const getApplicationSubmissionLimit = async () =>
+    responseJson<ApplicationSubmissionLimit>(await apiFetch("/applications/submission-limit"));
+
+export const submitApplication = (type: ApplicationType, form: FormData, idempotencyKey: string) =>
+    apiFetch(`/applications/${type}`, {
+        method: "POST",
+        body: form,
+        headers: { "Idempotency-Key": idempotencyKey },
+    });
 
 export const checkRegisteredAccountDuplicates = async (
     type: ApplicationType,
