@@ -1,5 +1,5 @@
 import db from "../../src/db/connections.ts";
-import { users, events, attendance, studentApplications, adminApplications } from "../../src/db/schema.ts";
+import { users, events, attendance, studentApplications, adminApplications, applicationSubmissions } from "../../src/db/schema.ts";
 import { sql } from "drizzle-orm";
 import { execSync } from "child_process"; 
 
@@ -24,7 +24,7 @@ export default async function setUp() {
     try{
         await db.execute(sql`select 1`);
         
-        const tablestToDrop = [attendance, events, studentApplications, adminApplications, users];
+        const tablestToDrop = [attendance, events, applicationSubmissions, studentApplications, adminApplications, users];
         
         for (const table of tablestToDrop) {
             await db.execute(sql`DROP TABLE IF EXISTS ${table} CASCADE`);
@@ -46,7 +46,7 @@ export default async function setUp() {
     
     return async () => {
         try{
-            const tablestToDrop = [attendance, events, studentApplications, adminApplications, users];
+            const tablestToDrop = [attendance, events, applicationSubmissions, studentApplications, adminApplications, users];
             
             for (const table of tablestToDrop) {
                 await db.execute(sql`DROP TABLE IF EXISTS ${table} CASCADE`);

@@ -4,6 +4,7 @@ import { z } from "zod";
 import { db } from "../db/connections.ts";
 import {
     adminApplications,
+    applicationSubmissions,
     studentApplications,
     userStrandSchema,
     users,
@@ -17,6 +18,12 @@ import {
     uploadApplicationProfilePicture,
 } from "../services/azureBlob.ts";
 import { sendApplicationRejectionEmail } from "../services/email.ts";
+import {
+    APPLICATION_SUBMISSION_LIMIT,
+    ApplicationSubmissionLimitError,
+    formatApplicationLimitReset,
+    getApplicationSubmissionLimitStatus,
+} from "../services/applicationLimit.ts";
 import { hashPassword } from "../utils/password.ts";
 
 type ApplicationType = "student" | "admin";
@@ -33,6 +40,7 @@ const studentSubmissionSchema = z.object({
     studentSection: z.string().trim().regex(/^12-\d+$/, "Section must use the format 12-# (for example, 12-12)."),
 });
 
+
 const adminSubmissionSchema = z.object({
     completeName: z.string().trim().min(2).max(255),
     username: z.string().trim().min(3).max(255),
@@ -41,9 +49,11 @@ const adminSubmissionSchema = z.object({
     confirmPassword: z.string().min(6).max(128),
 });
 
+
 const rejectionSchema = z.object({
     reason: z.string().trim().min(1, "A rejection reason is required.").max(2000),
 });
+
 
 const supportedImage = (file: Express.Multer.File) => {
     const bytes = file.buffer;
@@ -59,6 +69,7 @@ const supportedImage = (file: Express.Multer.File) => {
     return false;
 };
 
+
 const getApplicationImages = (req: Request) => {
     const files = req.files && !Array.isArray(req.files) ? req.files : {};
     return {
@@ -67,11 +78,13 @@ const getApplicationImages = (req: Request) => {
     };
 };
 
+
 class DuplicateAccountError extends Error {
     constructor(readonly duplicateFields: string[]) {
         super(`A registered account already uses: ${duplicateFields.join(", ")}.`);
     }
 }
+
 
 const findUniqueViolation = (error: unknown) => {
     const seen = new Set<object>();
@@ -89,6 +102,7 @@ const findUniqueViolation = (error: unknown) => {
     }
     return null;
 };
+
 
 const isUniqueViolation = (error: unknown) => findUniqueViolation(error) !== null;
 
@@ -110,6 +124,7 @@ const uniqueConstraintFields: Record<string, string> = {
     admin_applications_id_picture_url_unique: "ID picture",
 };
 
+
 const getUniqueViolationFields = (error: unknown) => {
     const violation = findUniqueViolation(error);
     if (!violation?.constraint) return [];
@@ -117,15 +132,12 @@ const getUniqueViolationFields = (error: unknown) => {
     return field ? [field] : [];
 };
 
-const sendApplicationEmail = async (
-    type: ApplicationType,
-    applicationId: string,
-    applicantName: string,
-    email: string,
-    reason: string,
-) => {
+
+const sendApplicationEmail = async ( type: ApplicationType, applicationId: string, applicantName: string, email: string, reason: string) => {
+
     const table = type === "student" ? studentApplications : adminApplications;
     const now = new Date();
+
     const [attempted] = await db.update(table)
         .set({
             rejectionEmailStatus: "queued",
@@ -135,6 +147,7 @@ const sendApplicationEmail = async (
         })
         .where(eq(table.id, applicationId))
         .returning({ id: table.id });
+
     if (!attempted) throw new Error("Rejected application could not be found.");
 
     try {
@@ -144,25 +157,27 @@ const sendApplicationEmail = async (
             type === "student" ? "Student" : "Admin",
             reason,
         );
+
         if (result.rejected.some((recipient) => recipient.toLowerCase() === email.toLowerCase())) {
             throw new Error("The email provider rejected the applicant address.");
         }
-        await db.update(table).set({
-            rejectionEmailStatus: "sent",
-            rejectionEmailSentAt: new Date(),
-            rejectionEmailLastError: null,
-        }).where(eq(table.id, applicationId));
+
+        await db.update(table).set({ rejectionEmailStatus: "sent", rejectionEmailSentAt: new Date(), rejectionEmailLastError: null, }).where(eq(table.id, applicationId));
+
         return { sent: true, error: null };
-    } catch (error) {
+    }
+    catch (error) {
         const message = error instanceof Error ? error.message : "Email delivery failed.";
+
         await db.update(table).set({
             rejectionEmailStatus: "failed",
             rejectionEmailLastError: message.slice(0, 2000),
         }).where(eq(table.id, applicationId));
-        console.error(`Unable to send ${type} application rejection email:`, error);
+
         return { sent: false, error: "The rejection was recorded, but the notification email could not be delivered." };
     }
 };
+
 
 const hasRegisteredEmail = async (tx: Parameters<Parameters<typeof db.transaction>[0]>[0], email: string) => {
     return Boolean(await tx.query.users.findFirst({
@@ -171,30 +186,96 @@ const hasRegisteredEmail = async (tx: Parameters<Parameters<typeof db.transactio
     }));
 };
 
+
 type ApplicationTransaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
-const findStudentDuplicateFields = async (
-    tx: ApplicationTransaction,
-    application: Pick<z.infer<typeof studentSubmissionSchema>, "email" | "studentId" | "studentLRN">,
-) => {
+class IdempotencyKeyConflictError extends Error {}
+
+const createApplicationWithinDailyLimit = async <T extends { id: string }>(params: {
+    deviceId: string;
+    idempotencyKey: string;
+    ipAddress: string | null;
+    type: ApplicationType;
+    createApplication: (tx: ApplicationTransaction) => Promise<T>;
+}) => db.transaction(async (tx) => {
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${`application-limit:${params.deviceId}`}, 0))`);
+
+    const previousSubmission = await tx.query.applicationSubmissions.findFirst({
+        where: and(
+            eq(applicationSubmissions.deviceId, params.deviceId),
+            eq(applicationSubmissions.idempotencyKey, params.idempotencyKey),
+        ),
+    });
+    if (previousSubmission) {
+        if (previousSubmission.applicationType !== params.type) throw new IdempotencyKeyConflictError();
+        return { replayed: true as const, application: null };
+    }
+
+    const limitStatus = await getApplicationSubmissionLimitStatus(tx, params.deviceId);
+    if (limitStatus.submissionCount >= APPLICATION_SUBMISSION_LIMIT) {
+        throw new ApplicationSubmissionLimitError(limitStatus.resetAt);
+    }
+
+    const application = await params.createApplication(tx);
+    await tx.insert(applicationSubmissions).values({
+        deviceId: params.deviceId,
+        applicationType: params.type,
+        applicationId: application.id,
+        idempotencyKey: params.idempotencyKey,
+        ipAddress: params.ipAddress,
+        submittedAt: limitStatus.checkedAt,
+    });
+
+    return { replayed: false as const, application };
+});
+
+const respondToApplicationLimitError = (res: Response, error: ApplicationSubmissionLimitError) =>
+    res.status(429).json({
+        message: `This device has reached its daily application limit of ${APPLICATION_SUBMISSION_LIMIT}. You can submit again after ${formatApplicationLimitReset(error.resetAt)}.`,
+        resetAt: error.resetAt.toISOString(),
+    });
+
+const getApplicationRequestMetadata = (req: Request, res: Response) => {
+    const idempotencyKey = z.uuid().safeParse(req.get("Idempotency-Key"));
+    const deviceId = res.locals.applicationDeviceId;
+    if (!idempotencyKey.success) {
+        return { error: "A valid Idempotency-Key header is required." } as const;
+    }
+    if (typeof deviceId !== "string") {
+        return { error: "Unable to identify this device. Please refresh and try again." } as const;
+    }
+
+    return {
+        idempotencyKey: idempotencyKey.data,
+        deviceId,
+        ipAddress: req.ip ?? req.socket.remoteAddress ?? null,
+    } as const;
+};
+
+const findStudentDuplicateFields = async (tx: ApplicationTransaction, application: Pick<z.infer<typeof studentSubmissionSchema>, "email" | "studentId" | "studentLRN">) => {
     const duplicateFields: string[] = [];
-    if (await hasRegisteredEmail(tx, application.email)) duplicateFields.push("email");
+
+    if (await hasRegisteredEmail(tx, application.email)){
+        duplicateFields.push("email");
+    }
     if (await tx.query.users.findFirst({ where: eq(users.studentId, application.studentId), columns: { id: true } })) {
         duplicateFields.push("student ID");
     }
     if (await tx.query.users.findFirst({ where: eq(users.studentLRN, application.studentLRN), columns: { id: true } })) {
         duplicateFields.push("LRN");
     }
+
     return duplicateFields;
 };
 
-const findAdminDuplicateFields = async (
-    tx: ApplicationTransaction,
-    application: Pick<z.infer<typeof adminSubmissionSchema>, "email" | "username">,
-) => {
+
+const findAdminDuplicateFields = async ( tx: ApplicationTransaction, application: Pick<z.infer<typeof adminSubmissionSchema>, "email" | "username">) => {
     const duplicateFields: string[] = [];
+
     if (await hasRegisteredEmail(tx, application.email)) duplicateFields.push("email");
+
     const normalizedUsername = application.username.toLowerCase();
+
     if (await tx.query.users.findFirst({
         where: or(
             eq(sql`lower(${users.username})`, normalizedUsername),
@@ -204,11 +285,14 @@ const findAdminDuplicateFields = async (
     })) {
         duplicateFields.push("username");
     }
+
     return duplicateFields;
 };
 
+
 export const checkRegisteredAccountDuplicates = async (req: Request, res: Response) => {
     const type = parseType(typeof req.query.type === "string" ? req.query.type : "");
+
     if (!type) return res.status(400).json({ message: "Application type must be student or admin." });
 
     try {
@@ -218,9 +302,11 @@ export const checkRegisteredAccountDuplicates = async (req: Request, res: Respon
                 studentId: req.query.studentId,
                 studentLRN: req.query.studentLRN,
             });
+
             if (!parsed.success) {
                 return res.status(400).json({ message: parsed.error.issues[0]?.message ?? "Invalid duplicate-check information." });
             }
+
             const duplicateFields = await db.transaction((tx) => findStudentDuplicateFields(tx, parsed.data));
             return res.json({ duplicateFields });
         }
@@ -229,25 +315,55 @@ export const checkRegisteredAccountDuplicates = async (req: Request, res: Respon
             email: req.query.email,
             username: req.query.username,
         });
+
         if (!parsed.success) {
             return res.status(400).json({ message: parsed.error.issues[0]?.message ?? "Invalid duplicate-check information." });
         }
+
         const duplicateFields = await db.transaction((tx) => findAdminDuplicateFields(tx, parsed.data));
         return res.json({ duplicateFields });
-    } catch (error) {
-        console.error("Unable to check registered account duplicates:", error);
+    }
+    catch (error) {
         return res.status(500).json({ message: "Unable to check for duplicate information." });
+    }
+};
+
+export const getApplicationSubmissionLimit = async (_req: Request, res: Response) => {
+    const deviceId = res.locals.applicationDeviceId;
+    if (typeof deviceId !== "string") {
+        return res.status(500).json({ message: "Unable to identify this device. Please refresh and try again." });
+    }
+
+    try {
+        const status = await db.transaction((tx) => getApplicationSubmissionLimitStatus(tx, deviceId));
+        const remaining = Math.max(0, APPLICATION_SUBMISSION_LIMIT - status.submissionCount);
+        return res.json({
+            limit: APPLICATION_SUBMISSION_LIMIT,
+            submissionCount: status.submissionCount,
+            remaining,
+            resetAt: status.resetAt.toISOString(),
+            message: remaining === 0
+                ? "You have reached the daily application limit."
+                : null,
+        });
+    } catch (error) {
+        console.error("Unable to check the daily application submission limit:", error);
+        return res.status(500).json({ message: "Unable to check the daily submission limit. Please try again." });
     }
 };
 
 export const submitStudentApplication = async (req: Request, res: Response) => {
     const parsed = studentSubmissionSchema.safeParse(req.body);
+
     if (!parsed.success) {
         return res.status(400).json({ message: parsed.error.issues[0]?.message ?? "Invalid student application." });
     }
+
     const { profilePicture, idPicture } = getApplicationImages(req);
+
     if (!profilePicture) return res.status(400).json({ message: "A 2x2 profile picture is required." });
     if (!idPicture) return res.status(400).json({ message: "Student ID picture is required." });
+
     if (!supportedImage(profilePicture)) {
         return res.status(400).json({ message: "The uploaded profile picture is not a valid JPEG, PNG, or WebP image." });
     }
@@ -256,16 +372,22 @@ export const submitStudentApplication = async (req: Request, res: Response) => {
     }
 
     const application = parsed.data;
+
     if (application.password !== application.confirmPassword) {
         return res.status(400).json({ message: "Passwords do not match." });
     }
+
+    const requestMetadata = getApplicationRequestMetadata(req, res);
+    if ("error" in requestMetadata) return res.status(400).json({ message: requestMetadata.error });
+
     let duplicateFields: string[];
     try {
         duplicateFields = await db.transaction((tx) => findStudentDuplicateFields(tx, application));
-    } catch (error) {
-        console.error("Unable to validate student application duplicates:", error);
+    }
+    catch (error) {
         return res.status(500).json({ message: "Unable to validate the application. Please try again." });
     }
+
     if (duplicateFields.length) {
         return res.status(409).json({
             message: `A registered account already uses: ${duplicateFields.join(", ")}.`,
@@ -276,51 +398,69 @@ export const submitStudentApplication = async (req: Request, res: Response) => {
     let hashedPassword: string;
     try {
         hashedPassword = await hashPassword(application.password);
-    } catch (error) {
+    }
+    catch (error) {
         console.error("Unable to hash student application password:", error);
         return res.status(500).json({ message: "Unable to process the application. Please try again." });
     }
+
     let profilePictureUrl: string | null = null;
     let idPictureUrl: string | null = null;
     try {
-        profilePictureUrl = await uploadApplicationProfilePicture(profilePicture);
-        idPictureUrl = await uploadApplicationIdPicture(idPicture);
-        const result = await db.transaction(async (tx) => {
-            await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`application:${application.email}`})::bigint)`);
-            const duplicateFields = await findStudentDuplicateFields(tx, application);
-            if (duplicateFields.length) throw new DuplicateAccountError(duplicateFields);
+        const result = await createApplicationWithinDailyLimit({
+            ...requestMetadata,
+            type: "student",
+            createApplication: async (tx) => {
+                await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`application:${application.email}`})::bigint)`);
+                const duplicateFields = await findStudentDuplicateFields(tx, application);
+                if (duplicateFields.length) throw new DuplicateAccountError(duplicateFields);
 
-            const [created] = await tx.insert(studentApplications).values({
-                completeName: application.completeName,
-                email: application.email,
-                password: hashedPassword,
-                studentId: application.studentId,
-                studentLRN: application.studentLRN,
-                studentStrand: application.studentStrand,
-                studentSection: application.studentSection,
-                profilePictureUrl: profilePictureUrl!,
-                idPictureUrl: idPictureUrl!,
-            }).returning({ id: studentApplications.id, status: studentApplications.status });
-            return created;
+                profilePictureUrl = await uploadApplicationProfilePicture(profilePicture);
+                idPictureUrl = await uploadApplicationIdPicture(idPicture);
+                const [created] = await tx.insert(studentApplications).values({
+                    completeName: application.completeName,
+                    email: application.email,
+                    password: hashedPassword,
+                    studentId: application.studentId,
+                    studentLRN: application.studentLRN,
+                    studentStrand: application.studentStrand,
+                    studentSection: application.studentSection,
+                    profilePictureUrl,
+                    idPictureUrl,
+                }).returning({ id: studentApplications.id, status: studentApplications.status });
+                return created!;
+            },
         });
-        return res.status(201).json({
-            message: "Student application submitted for review.",
-            application: result,
-        });
-    } catch (error) {
+
+        if (result.replayed) {
+            return res.status(200).json({ message: "This application was already submitted." });
+        }
+        return res.status(201).json({ message: "Student application submitted for review.", application: result.application });
+    }
+    catch (error) {
         if (profilePictureUrl) {
             try {
                 await deleteApplicationProfilePicture(profilePictureUrl);
-            } catch (cleanupError) {
+            }
+            catch (cleanupError) {
                 console.error("Unable to clean up an unused student application profile picture:", cleanupError);
             }
         }
+
         if (idPictureUrl) {
             try {
                 await deleteApplicationIdPicture(idPictureUrl);
-            } catch (cleanupError) {
+            }
+            catch (cleanupError) {
                 console.error("Unable to clean up an unused student application picture:", cleanupError);
             }
+        }
+
+        if (error instanceof ApplicationSubmissionLimitError) {
+            return respondToApplicationLimitError(res, error);
+        }
+        if (error instanceof IdempotencyKeyConflictError) {
+            return res.status(409).json({ message: "This submission key has already been used for a different application." });
         }
         if (error instanceof DuplicateAccountError) {
             return res.status(409).json({
@@ -328,26 +468,29 @@ export const submitStudentApplication = async (req: Request, res: Response) => {
                 duplicateFields: error.duplicateFields,
             });
         }
+
         if (isUniqueViolation(error)) {
             console.error("Unexpected unique constraint conflict while creating student application:", error);
             const duplicateFields = getUniqueViolationFields(error);
-            return res.status(409).json({
-                message: duplicateFields.length
-                    ? `Duplicate value detected for: ${duplicateFields.join(", ")}.`
-                    : "The application could not be saved because a unique value conflicted.",
+
+            return res.status(409).json({ message: duplicateFields.length ? `Duplicate value detected for: ${duplicateFields.join(", ")}.` : "The application could not be saved because a unique value conflicted.",
                 ...(duplicateFields.length ? { duplicateFields } : {}),
             });
         }
+
         console.error("Unable to submit student application:", error);
         return res.status(500).json({ message: "Unable to submit the student application. Please try again." });
     }
 };
 
+
 export const submitAdminApplication = async (req: Request, res: Response) => {
     const parsed = adminSubmissionSchema.safeParse(req.body);
+
     if (!parsed.success) {
         return res.status(400).json({ message: parsed.error.issues[0]?.message ?? "Invalid admin application." });
     }
+
     const { profilePicture, idPicture } = getApplicationImages(req);
     if (!profilePicture) return res.status(400).json({ message: "A 2x2 profile picture is required." });
     if (!idPicture) return res.status(400).json({ message: "Admin ID picture is required." });
@@ -362,11 +505,16 @@ export const submitAdminApplication = async (req: Request, res: Response) => {
     if (application.password !== application.confirmPassword) {
         return res.status(400).json({ message: "Passwords do not match." });
     }
+
+    const requestMetadata = getApplicationRequestMetadata(req, res);
+    if ("error" in requestMetadata) return res.status(400).json({ message: requestMetadata.error });
+
     const username = application.username;
     let duplicateFields: string[];
     try {
         duplicateFields = await db.transaction((tx) => findAdminDuplicateFields(tx, application));
-    } catch (error) {
+    }
+    catch (error) {
         console.error("Unable to validate admin application duplicates:", error);
         return res.status(500).json({ message: "Unable to validate the application. Please try again." });
     }
@@ -377,66 +525,85 @@ export const submitAdminApplication = async (req: Request, res: Response) => {
     let hashedPassword: string;
     try {
         hashedPassword = await hashPassword(application.password);
-    } catch (error) {
+    }
+    catch (error) {
         console.error("Unable to hash admin application password:", error);
         return res.status(500).json({ message: "Unable to process the application. Please try again." });
     }
+
     let profilePictureUrl: string | null = null;
     let idPictureUrl: string | null = null;
     try {
-        profilePictureUrl = await uploadApplicationProfilePicture(profilePicture);
-        idPictureUrl = await uploadApplicationIdPicture(idPicture);
-        const result = await db.transaction(async (tx) => {
-            await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`application:${application.email}`})::bigint)`);
-            const duplicateFields = await findAdminDuplicateFields(tx, application);
-            if (duplicateFields.length) throw new DuplicateAccountError(duplicateFields);
+        const result = await createApplicationWithinDailyLimit({
+            ...requestMetadata,
+            type: "admin",
+            createApplication: async (tx) => {
+                await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`application:${application.email}`})::bigint)`);
+                const duplicateFields = await findAdminDuplicateFields(tx, application);
+                if (duplicateFields.length) throw new DuplicateAccountError(duplicateFields);
 
-            const [created] = await tx.insert(adminApplications).values({
-                completeName: application.completeName,
-                username,
-                email: application.email,
-                password: hashedPassword,
-                profilePictureUrl: profilePictureUrl!,
-                idPictureUrl: idPictureUrl!,
-            }).returning({ id: adminApplications.id, status: adminApplications.status });
-            return created;
+                profilePictureUrl = await uploadApplicationProfilePicture(profilePicture);
+                idPictureUrl = await uploadApplicationIdPicture(idPicture);
+                const [created] = await tx.insert(adminApplications).values({
+                    completeName: application.completeName,
+                    username,
+                    email: application.email,
+                    password: hashedPassword,
+                    profilePictureUrl,
+                    idPictureUrl,
+                }).returning({ id: adminApplications.id, status: adminApplications.status });
+                return created!;
+            },
         });
-        return res.status(201).json({
-            message: "Admin application submitted for review.",
-            application: result,
-        });
-    } catch (error) {
+
+        if (result.replayed) {
+            return res.status(200).json({ message: "This application was already submitted." });
+        }
+        return res.status(201).json({ message: "Admin application submitted for review.", application: result.application });
+    }
+    catch (error) {
         if (profilePictureUrl) {
             try {
                 await deleteApplicationProfilePicture(profilePictureUrl);
-            } catch (cleanupError) {
+            }
+            catch (cleanupError) {
                 console.error("Unable to clean up an unused admin application profile picture:", cleanupError);
             }
         }
+
         if (idPictureUrl) {
             try {
                 await deleteApplicationIdPicture(idPictureUrl);
-            } catch (cleanupError) {
+            }
+            catch (cleanupError) {
                 console.error("Unable to clean up an unused admin application picture:", cleanupError);
             }
+        }
+
+        if (error instanceof ApplicationSubmissionLimitError) {
+            return respondToApplicationLimitError(res, error);
+        }
+        if (error instanceof IdempotencyKeyConflictError) {
+            return res.status(409).json({ message: "This submission key has already been used for a different application." });
         }
         if (error instanceof DuplicateAccountError) {
             return res.status(409).json({ message: error.message, duplicateFields: error.duplicateFields });
         }
+
         if (isUniqueViolation(error)) {
             console.error("Unexpected unique constraint conflict while creating admin application:", error);
             const duplicateFields = getUniqueViolationFields(error);
-            return res.status(409).json({
-                message: duplicateFields.length
-                    ? `Duplicate value detected for: ${duplicateFields.join(", ")}.`
-                    : "The application could not be saved because a unique value conflicted.",
+
+            return res.status(409).json({ message: duplicateFields.length ? `Duplicate value detected for: ${duplicateFields.join(", ")}.` : "The application could not be saved because a unique value conflicted.",
                 ...(duplicateFields.length ? { duplicateFields } : {}),
             });
         }
+
         console.error("Unable to submit admin application:", error);
         return res.status(500).json({ message: "Unable to submit the admin application. Please try again." });
     }
 };
+
 
 const parseType = (value: string): ApplicationType | null =>
     value === "student" || value === "admin" ? value : null;
@@ -449,6 +616,7 @@ const getRouteParam = (req: Request, key: "type" | "id") => {
     return Array.isArray(value) ? value[0] : value;
 };
 
+
 const toPublicApplication = (application: typeof studentApplications.$inferSelect | typeof adminApplications.$inferSelect) => {
     const { password: _password, ...safeApplication } = application;
     return {
@@ -459,6 +627,7 @@ const toPublicApplication = (application: typeof studentApplications.$inferSelec
         idPictureUrl: generateProfilePictureSASUrl(application.idPictureUrl),
     };
 };
+
 
 export const listApplications = async (req: AuthenticatedRequest, res: Response) => {
     const type = parseType(getRouteParam(req, "type") ?? "");
@@ -495,7 +664,8 @@ export const listApplications = async (req: AuthenticatedRequest, res: Response)
                 orderBy: [desc(adminApplications.submittedAt)],
             });
         return res.json({ applications: applications.map(toPublicApplication) });
-    } catch (error) {
+    }
+    catch (error) {
         console.error("Unable to list applications:", error);
         return res.status(500).json({ message: "Unable to retrieve applications." });
     }
@@ -503,26 +673,33 @@ export const listApplications = async (req: AuthenticatedRequest, res: Response)
 
 export const getApplicationDetails = async (req: AuthenticatedRequest, res: Response) => {
     const type = parseType(getRouteParam(req, "type") ?? "");
+
     if (!type) return res.status(404).json({ message: "Application type not found." });
+
     const id = getRouteParam(req, "id");
     if (!id) return res.status(400).json({ message: "Application ID is required." });
+
     try {
-        const application = type === "student"
-            ? await db.query.studentApplications.findFirst({ where: eq(studentApplications.id, id) })
-            : await db.query.adminApplications.findFirst({ where: eq(adminApplications.id, id) });
+        const application = type === "student" ? await db.query.studentApplications.findFirst({ where: eq(studentApplications.id, id) }) : await db.query.adminApplications.findFirst({ where: eq(adminApplications.id, id) });
+
         if (!application) return res.status(404).json({ message: "Application not found." });
+
         return res.json({ application: toPublicApplication(application) });
-    } catch (error) {
+    }
+    catch (error) {
         console.error("Unable to retrieve application details:", error);
         return res.status(500).json({ message: "Unable to retrieve application details." });
     }
 };
 
+
 export const approveApplication = async (req: AuthenticatedRequest, res: Response) => {
     const type = parseType(getRouteParam(req, "type") ?? "");
     if (!type) return res.status(404).json({ message: "Application type not found." });
+
     const id = getRouteParam(req, "id");
     if (!id) return res.status(400).json({ message: "Application ID is required." });
+
     const reviewerId = req.user?.id;
     if (!reviewerId) return res.status(401).json({ message: "Authentication is required." });
 
@@ -530,24 +707,23 @@ export const approveApplication = async (req: AuthenticatedRequest, res: Respons
         const account = await db.transaction(async (tx) => {
             if (type === "student") {
                 await tx.execute(sql`select id from student_applications where id = ${id} for update`);
+
                 const application = await tx.query.studentApplications.findFirst({
                     where: eq(studentApplications.id, id),
                 });
+
                 if (!application) throw new Error("APPLICATION_NOT_FOUND");
                 if (application.status !== "pending") throw new Error("APPLICATION_ALREADY_REVIEWED");
                 if (application.email.toLowerCase() === req.user?.email?.toLowerCase()) throw new Error("SELF_APPROVAL");
+
                 await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`application:${application.email}`})::bigint)`);
+
                 if (!application.profilePictureUrl) throw new Error("PROFILE_PICTURE_MISSING");
+
                 const duplicateFields: string[] = [];
                 if (await hasAccountEmailConflict(tx, application.email)) duplicateFields.push("email");
-                if (await tx.query.users.findFirst({
-                    where: eq(users.studentId, application.studentId),
-                    columns: { id: true },
-                })) duplicateFields.push("Student ID");
-                if (await tx.query.users.findFirst({
-                    where: eq(users.studentLRN, application.studentLRN),
-                    columns: { id: true },
-                })) duplicateFields.push("LRN");
+                if (await tx.query.users.findFirst({ where: eq(users.studentId, application.studentId), columns: { id: true }, })) duplicateFields.push("Student ID");
+                if (await tx.query.users.findFirst({ where: eq(users.studentLRN, application.studentLRN), columns: { id: true }, })) duplicateFields.push("LRN");
                 if (duplicateFields.length) throw new DuplicateAccountError(duplicateFields);
 
                 const [created] = await tx.insert(users).values({
@@ -566,30 +742,30 @@ export const approveApplication = async (req: AuthenticatedRequest, res: Respons
                     email: users.email,
                     role: users.role,
                 });
+
                 await tx.update(studentApplications).set({
                     status: "approved",
                     reviewedBy: reviewerId,
                     reviewedAt: new Date(),
                 }).where(eq(studentApplications.id, application.id));
+
                 return created;
             }
 
             await tx.execute(sql`select id from admin_applications where id = ${id} for update`);
-            const application = await tx.query.adminApplications.findFirst({
-                where: eq(adminApplications.id, id),
-            });
+            const application = await tx.query.adminApplications.findFirst({ where: eq(adminApplications.id, id)});
+
             if (!application) throw new Error("APPLICATION_NOT_FOUND");
             if (application.status !== "pending") throw new Error("APPLICATION_ALREADY_REVIEWED");
             if (application.email.toLowerCase() === req.user?.email?.toLowerCase()) throw new Error("SELF_APPROVAL");
+
             await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`application:${application.email}`})::bigint)`);
+
             if (!application.profilePictureUrl) throw new Error("PROFILE_PICTURE_MISSING");
+
             const duplicateFields: string[] = [];
             if (await hasAccountEmailConflict(tx, application.email)) duplicateFields.push("email");
-            if (await tx.query.users.findFirst({
-                where: or(
-                    eq(sql`lower(${users.username})`, application.username.toLowerCase()),
-                    eq(sql`lower(${users.adminUsername})`, application.username.toLowerCase()),
-                ),
+            if (await tx.query.users.findFirst({ where: or( eq(sql`lower(${users.username})`, application.username.toLowerCase()), eq(sql`lower(${users.adminUsername})`, application.username.toLowerCase()),),
                 columns: { id: true },
             })) duplicateFields.push("username");
             if (duplicateFields.length) throw new DuplicateAccountError(duplicateFields);
@@ -607,15 +783,19 @@ export const approveApplication = async (req: AuthenticatedRequest, res: Respons
                 email: users.email,
                 role: users.role,
             });
+
             await tx.update(adminApplications).set({
                 status: "approved",
                 reviewedBy: reviewerId,
                 reviewedAt: new Date(),
             }).where(eq(adminApplications.id, application.id));
+
             return created;
         });
+
         return res.json({ message: "Application approved and account created.", user: account });
-    } catch (error) {
+    }
+    catch (error) {
         if (error instanceof Error && error.message === "APPLICATION_NOT_FOUND") {
             return res.status(404).json({ message: "Application not found." });
         }
@@ -633,27 +813,25 @@ export const approveApplication = async (req: AuthenticatedRequest, res: Respons
         }
         if (isUniqueViolation(error)) {
             const duplicateFields = getUniqueViolationFields(error);
+
             return res.status(409).json({
-                message: duplicateFields.length
-                    ? `An account already uses: ${duplicateFields.join(", ")}.`
-                    : "An account already uses this application information.",
+                message: duplicateFields.length ? `An account already uses: ${duplicateFields.join(", ")}.` : "An account already uses this application information.",
                 ...(duplicateFields.length ? { duplicateFields } : {}),
             });
         }
-        console.error("Unable to approve application:", error);
+
         return res.status(500).json({ message: "Unable to approve the application." });
     }
 };
 
-const hasAccountEmailConflict = async (
-    tx: Parameters<Parameters<typeof db.transaction>[0]>[0],
-    email: string,
-) => {
+
+const hasAccountEmailConflict = async ( tx: Parameters<Parameters<typeof db.transaction>[0]>[0], email: string ) => {
     return Boolean(await tx.query.users.findFirst({
         where: eq(users.email, email),
         columns: { id: true },
     }));
 };
+
 
 export const rejectApplication = async (req: AuthenticatedRequest, res: Response) => {
     const type = parseType(getRouteParam(req, "type") ?? "");
@@ -672,8 +850,9 @@ export const rejectApplication = async (req: AuthenticatedRequest, res: Response
             rejectedAt: new Date(),
             rejectionEmailStatus: "queued",
         };
-        const [application] = type === "student"
-            ? await db.update(studentApplications).set(values)
+
+        const [application] = type === "student" ?
+            await db.update(studentApplications).set(values)
                 .where(and(eq(studentApplications.id, id), eq(studentApplications.status, "pending")))
                 .returning({
                     id: studentApplications.id,
@@ -681,7 +860,8 @@ export const rejectApplication = async (req: AuthenticatedRequest, res: Response
                     email: studentApplications.email,
                     rejectionReason: studentApplications.rejectionReason,
                 })
-            : await db.update(adminApplications).set(values)
+            :
+            await db.update(adminApplications).set(values)
                 .where(and(eq(adminApplications.id, id), eq(adminApplications.status, "pending")))
                 .returning({
                     id: adminApplications.id,
@@ -689,6 +869,7 @@ export const rejectApplication = async (req: AuthenticatedRequest, res: Response
                     email: adminApplications.email,
                     rejectionReason: adminApplications.rejectionReason,
                 });
+
         if (!application) return res.status(409).json({ message: "Only pending applications can be rejected." });
 
         const notification = await sendApplicationEmail(
@@ -698,26 +879,31 @@ export const rejectApplication = async (req: AuthenticatedRequest, res: Response
             application.email,
             application.rejectionReason!,
         );
-        return res.json({
-            message: "Application rejected.",
-            notificationStatus: notification.sent ? "sent" : "failed",
-            notificationError: notification.error,
-        });
-    } catch (error) {
+
+        return res.json({ message: "Application rejected.", notificationStatus: notification.sent ? "sent" : "failed", notificationError: notification.error });
+    }
+    catch (error) {
         console.error("Unable to reject application:", error);
         return res.status(500).json({ message: "Unable to reject the application." });
     }
 };
 
+
 export const retryRejectionEmail = async (req: AuthenticatedRequest, res: Response) => {
     const type = parseType(getRouteParam(req, "type") ?? "");
     if (!type) return res.status(404).json({ message: "Application type not found." });
+
     const id = getRouteParam(req, "id");
     if (!id) return res.status(400).json({ message: "Application ID is required." });
-    const application = type === "student"
-        ? await db.query.studentApplications.findFirst({ where: eq(studentApplications.id, id) })
-        : await db.query.adminApplications.findFirst({ where: eq(adminApplications.id, id) });
-    if (!application) return res.status(404).json({ message: "Application not found." });
+
+    const application = type === "student" ?
+        await db.query.studentApplications.findFirst({ where: eq(studentApplications.id, id) })
+        :
+        await db.query.adminApplications.findFirst({ where: eq(adminApplications.id, id) });
+
+    if (!application) {
+        return res.status(404).json({ message: "Application not found." });
+    }
     if (application.status !== "rejected" || !application.rejectionReason) {
         return res.status(409).json({ message: "Only rejected applications can receive a rejection notification." });
     }
@@ -732,27 +918,35 @@ export const retryRejectionEmail = async (req: AuthenticatedRequest, res: Respon
         application.email,
         application.rejectionReason,
     );
+
     return res.status(result.sent ? 200 : 502).json({
         message: result.sent ? "Rejection email sent." : result.error,
         notificationStatus: result.sent ? "sent" : "failed",
     });
 };
 
+
 export const deleteRejectedApplication = async (req: AuthenticatedRequest, res: Response) => {
     const type = parseType(getRouteParam(req, "type") ?? "");
     if (!type) return res.status(404).json({ message: "Application type not found." });
+
     const id = getRouteParam(req, "id");
     if (!id) return res.status(400).json({ message: "Application ID is required." });
     let application: typeof studentApplications.$inferSelect | typeof adminApplications.$inferSelect | undefined;
+
     try {
         application = type === "student"
             ? await db.query.studentApplications.findFirst({ where: eq(studentApplications.id, id) })
             : await db.query.adminApplications.findFirst({ where: eq(adminApplications.id, id) });
-    } catch (error) {
+    }
+    catch (error) {
         console.error("Unable to retrieve rejected application:", error);
         return res.status(500).json({ message: "Unable to retrieve the application for deletion." });
     }
-    if (!application) return res.status(404).json({ message: "Application not found." });
+
+    if (!application) {
+        return res.status(404).json({ message: "Application not found." });
+    }
     if (application.status !== "rejected") {
         return res.status(409).json({ message: "Only rejected applications can be permanently deleted." });
     }
@@ -764,7 +958,8 @@ export const deleteRejectedApplication = async (req: AuthenticatedRequest, res: 
                 ? deleteApplicationProfilePicture(application.profilePictureUrl)
                 : Promise.resolve(),
         ]);
-    } catch (error) {
+    }
+    catch (error) {
         console.error("Unable to delete rejected application images:", error);
         return res.status(502).json({ message: "The application was kept because one or more images could not be deleted. Retry the deletion." });
     }
@@ -779,7 +974,8 @@ export const deleteRejectedApplication = async (req: AuthenticatedRequest, res: 
                 .returning({ id: adminApplications.id });
         if (!deleted) return res.status(409).json({ message: "Application status changed; refresh and try again." });
         return res.json({ message: "Rejected application and its images were permanently deleted." });
-    } catch (error) {
+    }
+    catch (error) {
         console.error("Application images were deleted, but the rejected application record could not be deleted:", error);
         return res.status(500).json({ message: "The images were deleted, but the application record remains. Retry the deletion to finish cleanup." });
     }

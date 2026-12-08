@@ -37,6 +37,14 @@ const envSchema = z.object({
     APP_STAGE: z.enum([`production`, `development`, `test`]).default(`development`),
     PORT: z.coerce.number().positive().default(3000),
     TRUST_PROXY: z.coerce.number().int().min(0).default(0),
+    APPLICATION_TIME_ZONE: z.string().default("Asia/Manila").refine((timeZone) => {
+        try {
+            new Intl.DateTimeFormat("en-US", { timeZone });
+            return true;
+        } catch {
+            return false;
+        }
+    }, "must be a valid IANA time zone"),
     
     DATABASE_URL: z.string().startsWith(`postgresql://`),
     JWT_SECRET: z.string().min(32, `must be at least 32 characters long`),

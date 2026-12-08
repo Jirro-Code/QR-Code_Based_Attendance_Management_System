@@ -1,14 +1,16 @@
 import request from "supertest";
-import { vi } from "vitest";
+import { beforeEach, vi } from "vitest";
+import { randomUUID } from "node:crypto";
 import { eq } from "drizzle-orm";
 import app from "../src/server.ts";
 import db from "../src/db/connections.ts";
-import { adminApplications, studentApplications, users } from "../src/db/schema.ts";
+import { adminApplications, applicationSubmissions, studentApplications, users } from "../src/db/schema.ts";
 import { sendApplicationRejectionEmail } from "../src/services/email.ts";
 import {
     deleteApplicationIdPicture,
     deleteApplicationProfilePicture,
     uploadApplicationIdPicture,
+    uploadApplicationProfilePicture,
 } from "../src/services/azureBlob.ts";
 import { generateToken } from "../src/utils/jwt.ts";
 import { comparePassword, hashPassword } from "../src/utils/password.ts";
@@ -28,21 +30,48 @@ const studentForm = (overrides: Record<string, string> = {}) => ({
     ...overrides,
 });
 
-const submitStudentApplication = (fields: ReturnType<typeof studentForm>) =>
-    request(app)
-        .post("/api/applications/student")
+type SubmissionOptions = { deviceCookie?: string; idempotencyKey?: string };
+
+const createSubmissionRequest = (path: string, options: SubmissionOptions = {}) => {
+    const submission = request(app)
+        .post(path)
+        .set("Idempotency-Key", options.idempotencyKey ?? randomUUID());
+    if (options.deviceCookie) submission.set("Cookie", options.deviceCookie);
+    return submission;
+};
+
+const submitStudentApplication = (fields: ReturnType<typeof studentForm>, options?: SubmissionOptions) =>
+    createSubmissionRequest("/api/applications/student", options)
         .field(fields)
         .attach("profilePicture", png, { filename: "student-profile.png", contentType: "image/png" })
         .attach("idPicture", png, { filename: "student-id.png", contentType: "image/png" });
 
-const submitAdminApplication = (fields: Record<string, string>) =>
-    request(app)
-        .post("/api/applications/admin")
+const submitAdminApplication = (fields: Record<string, string>, options?: SubmissionOptions) =>
+    createSubmissionRequest("/api/applications/admin", options)
         .field(fields)
         .attach("profilePicture", png, { filename: "admin-profile.png", contentType: "image/png" })
         .attach("idPicture", png, { filename: "admin-id.png", contentType: "image/png" });
 
+const getDeviceCookie = async () => {
+    const response = await request(app).get("/api/applications/submission-limit").expect(200);
+    const cookies = response.headers["set-cookie"];
+    const cookie = (Array.isArray(cookies) ? cookies[0] : cookies)?.split(";")[0];
+    if (!cookie) throw new Error("The application limit endpoint did not issue a device cookie.");
+    return cookie;
+};
+
 describe("Registration applications", () => {
+    beforeEach(() => {
+        vi.mocked(uploadApplicationProfilePicture).mockImplementation(async () => `applications/profile/${randomUUID()}.jpg`);
+        vi.mocked(uploadApplicationIdPicture).mockImplementation(async () => `applications/id/${randomUUID()}.jpg`);
+        vi.mocked(deleteApplicationIdPicture).mockImplementation(async () => undefined);
+        vi.mocked(deleteApplicationProfilePicture).mockImplementation(async () => undefined);
+        vi.mocked(sendApplicationRejectionEmail).mockImplementation(async (email) => ({
+            accepted: [email],
+            rejected: [],
+        }));
+    });
+
     afterEach(async () => {
         await clearDatabase();
         vi.clearAllMocks();
@@ -205,6 +234,67 @@ describe("Registration applications", () => {
         });
     });
 
+    it("enforces five combined student and admin submissions per device and makes retries idempotent", async () => {
+        const deviceCookie = await getDeviceCookie();
+        for (let index = 0; index < 4; index += 1) {
+            await submitStudentApplication(studentForm(), { deviceCookie }).expect(201);
+        }
+
+        const adminFields = {
+            completeName: "Daily Limit Admin",
+            username: `daily-limit-${randomUUID()}`,
+            email: `daily-limit-${randomUUID()}@example.com`,
+            password: "admin-password-123",
+            confirmPassword: "admin-password-123",
+        };
+        const idempotencyKey = randomUUID();
+        await submitAdminApplication(adminFields, { deviceCookie, idempotencyKey }).expect(201);
+        await submitAdminApplication(adminFields, { deviceCookie, idempotencyKey }).expect(200);
+        expect(await db.select().from(applicationSubmissions)).toHaveLength(5);
+        const [submission] = await db.select().from(applicationSubmissions);
+        expect(submission).toMatchObject({
+            deviceId: expect.any(String),
+            applicationType: "student",
+            ipAddress: expect.any(String),
+            submittedAt: expect.any(Date),
+        });
+        expect(vi.mocked(uploadApplicationIdPicture)).toHaveBeenCalledTimes(5);
+
+        const blocked = await submitStudentApplication(studentForm(), { deviceCookie }).expect(429);
+        expect(blocked.body.message).toContain("daily application limit of 5");
+        expect(blocked.body.resetAt).toBeTruthy();
+        expect(vi.mocked(uploadApplicationIdPicture)).toHaveBeenCalledTimes(5);
+
+        const limitStatus = await request(app)
+            .get("/api/applications/submission-limit")
+            .set("Cookie", deviceCookie)
+            .expect(200);
+        expect(limitStatus.body).toMatchObject({ limit: 5, submissionCount: 5, remaining: 0 });
+        expect(limitStatus.body).not.toHaveProperty("deviceId");
+        expect(limitStatus.body).not.toHaveProperty("ipAddress");
+    });
+
+    it("serializes simultaneous submissions across both application types", async () => {
+        const deviceCookie = await getDeviceCookie();
+        const submissions = Array.from({ length: 8 }, (_, index) => {
+            const options = { deviceCookie, idempotencyKey: randomUUID() };
+            if (index % 2 === 0) return submitStudentApplication(studentForm(), options);
+            return submitAdminApplication({
+                completeName: `Concurrent Admin ${index}`,
+                username: `concurrent-${randomUUID()}`,
+                email: `concurrent-${randomUUID()}@example.com`,
+                password: "admin-password-123",
+                confirmPassword: "admin-password-123",
+            }, options);
+        });
+
+        const responses = await Promise.all(submissions);
+        expect(responses.filter((response) => response.status === 201)).toHaveLength(5);
+        expect(responses.filter((response) => response.status === 429)).toHaveLength(3);
+        expect(await db.select().from(applicationSubmissions)).toHaveLength(5);
+        expect(vi.mocked(uploadApplicationIdPicture)).toHaveBeenCalledTimes(5);
+    });
+
     it("requires a separate profile picture on the backend", async () => {
         await request(app)
             .post("/api/applications/student")
@@ -308,6 +398,11 @@ describe("Registration applications", () => {
             accepted: [],
             rejected: [fields.email],
         });
+        await request(app)
+            .post(`/api/applications/admin/${submitted.body.application.id}/reject`)
+            .set("Cookie", buildAuthCookie(adminToken))
+            .send({ reason: "   " })
+            .expect(400);
         await request(app)
             .post(`/api/applications/admin/${submitted.body.application.id}/reject`)
             .set("Cookie", buildAuthCookie(adminToken))

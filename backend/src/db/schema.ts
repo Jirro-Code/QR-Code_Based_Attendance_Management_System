@@ -1,4 +1,4 @@
-import { pgTable, uuid, varchar, text, timestamp, date, boolean, integer, unique, uniqueIndex, pgEnum, index} from "drizzle-orm/pg-core";
+import { pgTable, uuid, varchar, text, timestamp, date, time, boolean, integer, unique, uniqueIndex, pgEnum, index} from "drizzle-orm/pg-core";
 import { relations, sql} from "drizzle-orm";
 import { createInsertSchema, createSelectSchema } from "drizzle-zod";
 import z from "zod";
@@ -114,6 +114,19 @@ export const deviceRegistrations = pgTable("device_registrations", {
     userAgent: varchar("user_agent", { length: 500 }),
 });
 
+export const applicationSubmissions = pgTable("application_submissions", {
+    id: uuid("id").primaryKey().defaultRandom(),
+    deviceId: varchar("device_id", { length: 64 }).notNull().references(() => deviceRegistrations.deviceId, { onDelete: "cascade" }),
+    applicationType: varchar("application_type", { length: 10 }).notNull(),
+    applicationId: uuid("application_id").notNull(),
+    idempotencyKey: uuid("idempotency_key").notNull(),
+    ipAddress: varchar("ip_address", { length: 255 }),
+    submittedAt: timestamp("submitted_at", { withTimezone: true }).defaultNow().notNull(),
+}, (table) => [
+    uniqueIndex("application_submissions_device_idempotency_unique").on(table.deviceId, table.idempotencyKey),
+    index("application_submissions_device_submitted_idx").on(table.deviceId, table.submittedAt),
+]);
+
 export const deviceRestrictions = pgTable("device_restrictions", {
     id: uuid("id").primaryKey().defaultRandom(),
     accountId: uuid("account_id").references(() => users.id, { onDelete: "cascade" }),
@@ -152,9 +165,21 @@ export const events = pgTable("events", {
     eventDescription: text("event_description"),
     eventLocation: varchar("event_location", { length: 255 }).notNull(),
     eventDate: date("event_date").notNull(),
+    eventStartTime: time("event_start_time"),
+    eventEndTime: time("event_end_time"),
+    endedAt: timestamp("ended_at", { withTimezone: true }),
     isArchived: boolean("is_archived").notNull().default(false),
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull()
+});
+
+export const eventLocations = pgTable("event_locations", {
+    id: uuid("id").primaryKey().defaultRandom(),
+    name: varchar("name", { length: 255 }).notNull(),
+    normalizedName: varchar("normalized_name", { length: 255 }).notNull().unique(),
+    isActive: boolean("is_active").notNull().default(true),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
 });
 
 

@@ -1,5 +1,5 @@
 import db from "../../src/db/connections.ts";
-import { users, attendance, events, studentApplications, adminApplications, type NewUser, type NewEvent, type NewAttendance } from "../../src/db/schema.ts";
+import { users, attendance, events, eventLocations, studentApplications, adminApplications, applicationSubmissions, type NewUser, type NewEvent, type NewAttendance } from "../../src/db/schema.ts";
 import { generateToken } from "../../src/utils/jwt.ts";
 import { hashPassword } from "../../src/utils/password.ts";
 
@@ -132,6 +132,8 @@ export const createTestEvent = async (eventData: Partial<NewEvent>, adminId: str
         createdBy: adminId,
         eventName: `Test Event ${Date.now()}`,
         eventDate: eventDateStr as string,
+        eventStartTime: "09:00:00",
+        eventEndTime: "10:00:00",
         eventDescription: "This is a test event",
         eventLocation: "Test Location",
         ...eventData
@@ -160,9 +162,11 @@ export const createTestAttendance = async (attendanceData: Partial<NewAttendance
 }
 
 export const clearDatabase = async () => {
+    await db.delete(applicationSubmissions).execute();
     await db.delete(studentApplications).execute();
     await db.delete(adminApplications).execute();
     await db.delete(attendance).execute();
     await db.delete(events).execute();
+    await db.delete(eventLocations).execute();
     await db.delete(users).execute();
 }

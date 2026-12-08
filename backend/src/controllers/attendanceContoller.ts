@@ -276,7 +276,14 @@ export const getEventWithAttendanceByStrandAndSection = async (req: Authenticate
         if (section) conditions.push(eq(users.studentSection, section));
         
         const eventsWithAttendance = await db
-            .selectDistinct({ id: events.id, eventName: events.eventName, eventDate: events.eventDate })
+            .selectDistinct({
+                id: events.id,
+                eventName: events.eventName,
+                eventDate: events.eventDate,
+                eventStartTime: events.eventStartTime,
+                eventEndTime: events.eventEndTime,
+                endedAt: events.endedAt,
+            })
             .from(events)
             .innerJoin(attendance, eq(attendance.eventId, events.id))
             .innerJoin(users, eq(users.id, attendance.userId))

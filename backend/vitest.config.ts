@@ -13,7 +13,7 @@ export default defineConfig({
          // Ensure tests run sequentially to avoid database conflicts
         pool: 'threads',
         fileParallelism: false,
-        isolate: false,
+        isolate: true,
         vmMemoryLimit: 512,
     },
     plugins: [],
