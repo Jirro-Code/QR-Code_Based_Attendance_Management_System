@@ -2,7 +2,6 @@ import { Router } from "express";
 import { loginUser, logoutUser, forgotPassword, verifyOtp, getOtpStatus } from "../controllers/authController.ts";
 import { loginAttendanceOfficer } from "../controllers/officersController.ts";
 import { validateBody } from "../middlewares/validation.ts";
-import { userRoleSchema } from "../db/schema.ts";
 import z from "zod";
 
 const router = Router();
@@ -23,19 +22,19 @@ const loginSchema = z.discriminatedUnion("role", [
 
 const forgotPasswordSchema = z.object({
     email: z.string().email("Invalid email address"),
-    role: userRoleSchema
+    role: z.enum(["user", "admin", "officer"])
 });
 
 const verifyOtpSchema = z.object({
     email: z.string().email("Invalid email address"),
-    role: userRoleSchema,
+    role: z.enum(["user", "admin", "officer"]),
     otp: z.string().length(6, "OTP must be exactly 6 digits long")
 });
 
 
 router.post("/login", validateBody(loginSchema), loginUser);
 router.post("/officer/login", validateBody(z.object({
-    email: z.email("Invalid email address"),
+    employeeId: z.string().regex(/^\d{4}-\d{4}-ICP$/, "Invalid Employee ID format."),
     password: z.string().min(1, "Password is required"),
 })), loginAttendanceOfficer);
 router.post("/logout", logoutUser);

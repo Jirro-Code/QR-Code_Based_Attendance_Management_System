@@ -8,6 +8,7 @@ import {
     getOfficerEventAttendance,
     getOfficerEvents,
     getOfficerManagementList,
+    getAvailableOfficerCandidates,
     getOfficerSelf,
     getOfficerStudent,
     markOfficerAttendance,
@@ -26,6 +27,16 @@ const managementQuery = z.object({
     archived: z.enum(["true", "false"]),
     search: z.string().trim().optional(),
 });
+const candidateQuery = z.object({
+    search: z.string().trim().optional(),
+    eventId: z.uuid().optional(),
+    eventDate: z.iso.date().optional(),
+    eventStartTime: z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d)?$/).optional(),
+    eventEndTime: z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d)?$/).optional(),
+}).refine((value) => {
+    const fields = [value.eventDate, value.eventStartTime, value.eventEndTime];
+    return fields.every((field) => field === undefined) || fields.every((field) => field !== undefined);
+}, "Provide a complete event schedule to filter officer availability.");
 const createOfficerSchema = z.object({
     fullName: z.string().trim().min(2).max(255),
     email: z.email(),
@@ -48,12 +59,12 @@ const studentEventQuery = z.object({ eventId: z.uuid() });
 const officerAttendanceSchema = z.object({
     eventId: z.uuid(),
     userId: z.uuid(),
-    isLate: z.boolean(),
 });
 
 const adminOnly = [authAdminToken, requireActiveAdmin] as const;
 
 router.get("/management", ...adminOnly, validateQuery(managementQuery), getOfficerManagementList);
+router.get("/management/candidates", ...adminOnly, validateQuery(candidateQuery), getAvailableOfficerCandidates);
 router.post("/management", ...adminOnly, validateBody(createOfficerSchema), createAttendanceOfficer);
 router.put("/management/:id", ...adminOnly, validateParams(officerIdParams), validateBody(updateOfficerSchema), updateAttendanceOfficer);
 router.patch("/management/archive", ...adminOnly, validateBody(officerIdsSchema), archiveAttendanceOfficers);

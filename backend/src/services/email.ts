@@ -107,3 +107,47 @@ export const sendApplicationRejectionEmail = async (
         html,
     });
 };
+
+export const sendOfficerAccountCreatedEmail = async (
+    email: string,
+    fullName: string,
+    employeeId: string,
+) => {
+    const safeName = escapeHtml(fullName);
+    const safeEmployeeId = escapeHtml(employeeId);
+    const subject = "AttendScan Attendance Officer Account";
+    const text = [
+        `Hello ${fullName},`,
+        "An Attendance Officer account has been created for you.",
+        `Your Employee ID is ${employeeId}.`,
+        "Your administrator will provide your initial password separately.",
+    ].join("\n\n");
+    const html = `
+        <h2>AttendScan Attendance Officer Account</h2>
+        <p>Hello ${safeName},</p>
+        <p>An Attendance Officer account has been created for you.</p>
+        <p>Your Employee ID is <strong>${safeEmployeeId}</strong>.</p>
+        <p>Your administrator will provide your initial password separately.</p>
+    `;
+
+    if (env.RESEND_API_KEY) {
+        const response = await fetch("https://api.resend.com/emails", {
+            method: "POST",
+            headers: {
+                Authorization: `Bearer ${env.RESEND_API_KEY}`,
+                "Content-Type": "application/json",
+            },
+            body: JSON.stringify({
+                from: env.RESEND_FROM ?? env.SMTP_FROM,
+                to: [email],
+                subject,
+                text,
+                html,
+            }),
+        });
+        if (!response.ok) throw new Error(`Resend email delivery failed with status ${response.status}.`);
+        return { accepted: [email], rejected: [] as string[] };
+    }
+
+    return transporter.sendMail({ from: env.SMTP_FROM, to: email, subject, text, html });
+};

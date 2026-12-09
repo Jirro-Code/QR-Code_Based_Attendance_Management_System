@@ -113,6 +113,27 @@
       "when": 1796802381095,
       "tag": "0015_fancy_sasquatch",
       "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "7",
+      "when": 1796807704058,
+      "tag": "0016_certain_hobgoblin",
+      "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1796809000000,
+      "tag": "0017_nullable_application_id_picture",
+      "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1796810000000,
+      "tag": "0018_officer_login_reset",
+      "breakpoints": true
     }
   ]
 }

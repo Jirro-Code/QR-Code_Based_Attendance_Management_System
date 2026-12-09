@@ -3,6 +3,13 @@ import app from "../src/server.ts";
 import { v4 as uuid } from "uuid";
 import { buildAuthCookie, clearDatabase, createTestUser, createMultipleUser ,createTestEvent, createTestAttendance } from "./setup/dbHelpers.ts";
 
+const ongoingEventSchedule = () => ({
+    eventDate: new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Manila" }).format(new Date()),
+    eventStartTime: "00:00:00",
+    eventEndTime: "23:59:00",
+    lateTime: "00:00:00",
+});
+
 describe("attendance controller tests", () => {
     afterEach(async () => {
         await clearDatabase();
@@ -25,6 +32,64 @@ describe("attendance controller tests", () => {
     })
     
     describe("admin attendance routes", () => {
+        it("filters active and archived attendance by multiple strand and section combinations with matching counts", async () => {
+            const { testUser: ictOne, testAdmin, adminToken } = await createTestUser({
+                studentStrand: "ICT",
+                studentSection: "12-1",
+            });
+            const { testUsers: ictTwoStudents } = await createMultipleUser({
+                studentStrand: "ICT",
+                studentSection: "12-2",
+            }, 1, 0);
+            const { testUsers: stemStudents } = await createMultipleUser({
+                studentStrand: "STEM",
+                studentSection: "12-1",
+            }, 1, 0);
+            const { testEvent } = await createTestEvent({}, testAdmin.id);
+            const [ictTwo] = ictTwoStudents;
+            const [stemOne] = stemStudents;
+            if (!ictTwo || !stemOne) throw new Error("Unable to create attendance filter test students.");
+            const { testAttendance: archivedRecord } = await createTestAttendance({}, ictOne.id, testEvent.id);
+            await createTestAttendance({}, ictTwo.id, testEvent.id);
+            await createTestAttendance({}, stemOne.id, testEvent.id);
+            await request(app)
+                .patch(`/api/attendance/archive/${archivedRecord.id}`)
+                .set("Cookie", buildAuthCookie(adminToken))
+                .expect(200);
+
+            const activeMatches = await request(app)
+                .get("/api/attendance/filter")
+                .query({ archived: "false", strand: ["ICT", "STEM"], strandSection: ["ICT|12-1"] })
+                .set("Cookie", buildAuthCookie(adminToken))
+                .expect(200);
+            expect(activeMatches.body.events).toHaveLength(1);
+            expect(activeMatches.body.events[0].attendanceCount).toBe(1);
+
+            const eventDate = testEvent.eventDate;
+            const [year, month] = eventDate.split("-").map(Number);
+            const monthlyMatches = await request(app)
+                .get("/api/attendance/month")
+                .query({ year, month, strand: ["ICT", "STEM"], strandSection: ["ICT|12-1"] })
+                .set("Cookie", buildAuthCookie(adminToken))
+                .expect(200);
+            expect(monthlyMatches.body.events[0].attendanceCount).toBe(1);
+
+            const archivedMatches = await request(app)
+                .get("/api/attendance/filter")
+                .query({ archived: "true", strand: ["ICT", "STEM"], strandSection: ["ICT|12-1"] })
+                .set("Cookie", buildAuthCookie(adminToken))
+                .expect(200);
+            expect(archivedMatches.body.events).toHaveLength(1);
+            expect(archivedMatches.body.events[0].attendanceCount).toBe(1);
+
+            const noMatches = await request(app)
+                .get("/api/attendance/filter")
+                .query({ archived: "false", strand: "ICT", strandSection: "ICT|12-5" })
+                .set("Cookie", buildAuthCookie(adminToken))
+                .expect(200);
+            expect(noMatches.body.events).toEqual([]);
+        });
+
         it("should return 200 and attendance records for admin", async () => {
             const { testAdminsToken, testAdmins, testUsers } = await createMultipleUser({}, 5, 1);
             const { testEvent } = await createTestEvent({}, testAdmins[0]!.id);
@@ -45,7 +110,7 @@ describe("attendance controller tests", () => {
         
         it("should return 201 when marking attendance for a valid student and event", async () => {
             const { testUser, adminToken, testAdmin } = await createTestUser();
-            const { testEvent } = await createTestEvent({}, testAdmin.id);
+            const { testEvent } = await createTestEvent(ongoingEventSchedule(), testAdmin.id);
             
             const response = await request(app)
                 .post("/api/attendance/mark")
@@ -122,9 +187,9 @@ describe("attendance controller tests", () => {
             expect(response.body).toHaveProperty("message", "Access denied. Admins only.");
         })
         
-        it("should return 400 when attendance is marked twice for the same user and event", async () => {
+        it("should return 409 when attendance is marked twice for the same user and event", async () => {
             const { testUser, testAdmin, adminToken } = await createTestUser();
-            const { testEvent } = await createTestEvent({}, testAdmin.id);
+            const { testEvent } = await createTestEvent(ongoingEventSchedule(), testAdmin.id);
             await createTestAttendance({}, testUser.id, testEvent.id);
             
             const response = await request(app)
@@ -138,7 +203,7 @@ describe("attendance controller tests", () => {
                 .expect(409);
             
             console.log("POST duplicate attendance Response:", response.body);
-            expect(response.body).toHaveProperty("message", "Attendance already marked for this user and event");
+            expect(response.body).toHaveProperty("message", "Attendance already marked for this user and event.");
         })
         
         it("should return 400 for missing required fields", async () => {

@@ -53,7 +53,7 @@ export const studentApplications = pgTable("student_applications", {
     studentStrand: userStrands().notNull(),
     studentSection: varchar("student_section", { length: 255 }).notNull(),
     profilePictureUrl: varchar("profile_picture_url", { length: 500 }).unique(),
-    idPictureUrl: varchar("id_picture_url", { length: 500 }).notNull().unique(),
+    idPictureUrl: varchar("id_picture_url", { length: 500 }).unique(),
     status: applicationStatuses().notNull().default("pending"),
     rejectionReason: text("rejection_reason"),
     reviewedBy: uuid("reviewed_by").references(() => users.id, { onDelete: "set null" }),
@@ -76,7 +76,7 @@ export const adminApplications = pgTable("admin_applications", {
     email: varchar("email", { length: 255 }).notNull(),
     password: varchar("password", { length: 255 }).notNull(),
     profilePictureUrl: varchar("profile_picture_url", { length: 500 }).unique(),
-    idPictureUrl: varchar("id_picture_url", { length: 500 }).notNull().unique(),
+    idPictureUrl: varchar("id_picture_url", { length: 500 }).unique(),
     status: applicationStatuses().notNull().default("pending"),
     rejectionReason: text("rejection_reason"),
     reviewedBy: uuid("reviewed_by").references(() => users.id, { onDelete: "set null" }),
@@ -102,6 +102,7 @@ export const passwordResetOTP = pgTable("password_reset_otp", {
     expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
     resendAvailableAt: timestamp("resend_available_at", { withTimezone: true }),
     lockedUntil: timestamp("locked_until", { withTimezone: true }),
+    verifiedAt: timestamp("verified_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull()
 });
 
@@ -167,6 +168,7 @@ export const events = pgTable("events", {
     eventDate: date("event_date").notNull(),
     eventStartTime: time("event_start_time"),
     eventEndTime: time("event_end_time"),
+    lateTime: time("late_time"),
     endedAt: timestamp("ended_at", { withTimezone: true }),
     isArchived: boolean("is_archived").notNull().default(false),
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
@@ -180,10 +182,32 @@ export const attendanceOfficers = pgTable("attendance_officers", {
     password: varchar("password", { length: 255 }).notNull(),
     employeeId: varchar("employee_id", { length: 13 }).notNull().unique(),
     isArchived: boolean("is_archived").notNull().default(false),
+    loginFailedAttempts: integer("login_failed_attempts").notNull().default(0),
+    loginLockedUntil: timestamp("login_locked_until", { withTimezone: true }),
+    loginLastFailedAt: timestamp("login_last_failed_at", { withTimezone: true }),
+    otpAttempts: integer("otp_attempts").notNull().default(0),
+    otpLockedUntil: timestamp("otp_locked_until", { withTimezone: true }),
+    otpLastAttemptAt: timestamp("otp_last_attempt_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
 }, (table) => [
     uniqueIndex("attendance_officers_email_lower_unique").on(sql`lower(${table.email})`),
+]);
+
+export const officerPasswordResetOTP = pgTable("officer_password_reset_otp", {
+    id: uuid("id").primaryKey().defaultRandom(),
+    officerId: uuid("officer_id").notNull().references(() => attendanceOfficers.id, {
+        onDelete: "cascade",
+    }),
+    tokenHash: varchar("token", { length: 255 }).notNull(),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    resendAvailableAt: timestamp("resend_available_at", { withTimezone: true }),
+    lockedUntil: timestamp("locked_until", { withTimezone: true }),
+    verifiedAt: timestamp("verified_at", { withTimezone: true }),
+    attempts: integer("attempts").notNull().default(0),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+}, (table) => [
+    uniqueIndex("officer_password_reset_otp_officer_unique").on(table.officerId),
 ]);
 
 export const eventAttendanceOfficers = pgTable("event_attendance_officers", {

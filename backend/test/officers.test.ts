@@ -13,7 +13,7 @@ const currentPhtYear = () => Number(new Intl.DateTimeFormat("en", {
 }).format(new Date()));
 
 const createOfficer = async (data: Partial<typeof attendanceOfficers.$inferInsert> = {}) => {
-    const suffix = uuid().replaceAll("-", "").slice(0, 4);
+    const suffix = String(1000 + Math.floor(Math.random() * 9000));
     const [officer] = await db.insert(attendanceOfficers).values({
         fullName: "Test Attendance Officer",
         email: `officer-${uuid()}@example.com`,
@@ -144,6 +144,52 @@ describe("attendance officer system", () => {
 
     });
 
+    it("searches eligible officers and rejects concurrent overlapping assignments", async () => {
+        const { adminToken } = await createTestUser();
+        const officer = await createOfficer();
+        const eventDate = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+        const candidate = await request(app)
+            .get("/api/officers/management/candidates")
+            .query({
+                search: officer.employeeId,
+                eventDate,
+                eventStartTime: "09:00",
+                eventEndTime: "10:00",
+            })
+            .set("Cookie", `token=${adminToken}`)
+            .expect(200);
+        expect(candidate.body.officers.map(({ id }: { id: string }) => id)).toContain(officer.id);
+
+        const createOverlappingEvent = (name: string, location: string) => request(app)
+            .post("/api/events/create")
+            .set("Cookie", `token=${adminToken}`)
+            .send({
+                eventName: name,
+                eventDate,
+                eventStartTime: "09:00",
+                eventEndTime: "10:00",
+                eventLocation: location,
+                officerIds: [officer.id],
+            });
+        const responses = await Promise.all([
+            createOverlappingEvent("Concurrent officer event A", "Officer Hall A"),
+            createOverlappingEvent("Concurrent officer event B", "Officer Hall B"),
+        ]);
+        expect(responses.map(({ status }) => status).sort()).toEqual([201, 409]);
+
+        const unavailable = await request(app)
+            .get("/api/officers/management/candidates")
+            .query({
+                search: "Test Attendance Officer",
+                eventDate,
+                eventStartTime: "09:30",
+                eventEndTime: "10:30",
+            })
+            .set("Cookie", `token=${adminToken}`)
+            .expect(200);
+        expect(unavailable.body.officers).toEqual([]);
+    });
+
     it("limits officer sessions and attendance to active assigned events and ends access on archive", async () => {
         const { testAdmin, testUser, adminToken } = await createTestUser();
         const officer = await createOfficer();
@@ -171,7 +217,7 @@ describe("attendance officer system", () => {
 
         const login = await request(app)
             .post("/api/auth/officer/login")
-            .send({ email: officer.email, password: "officer-password" })
+            .send({ employeeId: officer.employeeId, password: "officer-password" })
             .expect(200);
         const responseCookies = login.headers["set-cookie"];
         const cookies = Array.isArray(responseCookies) ? responseCookies : responseCookies ? [responseCookies] : [];

@@ -1,6 +1,6 @@
 import type { Response } from "express";
 import type  {AuthenticatedRequest} from "../middlewares/authToken.ts";
-import { users, attendance, passwordResetOTP, userRoleSchema } from "../db/schema.ts";
+import { attendance, attendanceOfficers, officerPasswordResetOTP, users, passwordResetOTP, userRoleSchema } from "../db/schema.ts";
 import { db } from "../db/connections.ts";
 import { comparePassword, hashPassword } from "../utils/password.ts";
 import { eq, and, or, ilike, desc, not, isNull, sql, inArray} from "drizzle-orm";
@@ -8,6 +8,7 @@ import z from "zod";
 import { generateProfilePictureSASUrl, updateProfilePicture, uploadProfilePicture } from "../services/azureBlob.ts";
 import { sendEmailUpdateEmail } from "../services/email.ts";
 import { userStrandSchema } from "../db/schema.ts";
+import { isValidStudentSection } from "../services/studentSections.ts";
 import { getDeviceRestriction, prepareDeviceRequest, recordDeviceFailure, recordDeviceSuccess } from "../services/deviceSecurity.ts";
 
 const getPasswordLockMinutes = (attempts: number) => {
@@ -20,6 +21,21 @@ const getPasswordLockMinutes = (attempts: number) => {
 };
 
 const ATTEMPT_RESET_AFTER_MS = 4 * 24 * 60 * 60 * 1000;
+
+const hasEmailConflictForUser = async (
+    tx: Parameters<Parameters<typeof db.transaction>[0]>[0],
+    email: string,
+    userId: string,
+) => {
+    const normalizedEmail = email.trim().toLowerCase();
+    const [[user], [officer]] = await Promise.all([
+        tx.select({ id: users.id }).from(users)
+            .where(and(eq(sql`lower(${users.email})`, normalizedEmail), not(eq(users.id, userId)))).limit(1),
+        tx.select({ id: attendanceOfficers.id }).from(attendanceOfficers)
+            .where(eq(sql`lower(${attendanceOfficers.email})`, normalizedEmail)).limit(1),
+    ]);
+    return Boolean(user || officer);
+};
 
 const hasValidDeviceCookie = (req: AuthenticatedRequest) =>
     typeof req.cookies?.device_id === "string" && /^[a-f0-9]{64}$/.test(req.cookies.device_id);
@@ -355,6 +371,7 @@ export const updateUser = async (req: AuthenticatedRequest, res: Response) => {
         const profilePicture = req.file;
         
         const body = updateUserSchema.parse(req.body ?? {});
+        if (body.email) body.email = body.email.trim().toLowerCase();
         const rawPassword = body.password;
         const safeBody = { ...body };
         delete safeBody.password;
@@ -367,10 +384,20 @@ export const updateUser = async (req: AuthenticatedRequest, res: Response) => {
         if (!existingUser) {
             return res.status(404).json({ message: "User not found" });
         }
+        if (existingUser.role === "user" && (body.studentStrand !== undefined || body.studentSection !== undefined)) {
+            const strand = body.studentStrand ?? existingUser.studentStrand;
+            const section = body.studentSection ?? existingUser.studentSection;
+            if (!strand || !section || !isValidStudentSection(strand, section)) {
+                return res.status(400).json({ message: "Choose a section that belongs to the selected strand." });
+            }
+        }
         
-        const [emailConflict, studentIdConflict, studentLRNConflict] = await Promise.all([
+        const [emailConflict, officerEmailConflict, studentIdConflict, studentLRNConflict] = await Promise.all([
             body.email
-                ? db.query.users.findFirst({ where: and(not(eq(users.id, userId)), eq(users.email, body.email)) })
+                ? db.query.users.findFirst({ where: and(not(eq(users.id, userId)), eq(sql`lower(${users.email})`, body.email.toLowerCase())) })
+                : null,
+            body.email
+                ? db.query.attendanceOfficers.findFirst({ where: eq(sql`lower(${attendanceOfficers.email})`, body.email.toLowerCase()) })
                 : null,
             body.studentId
                 ? db.query.users.findFirst({ where: and(not(eq(users.id, userId)), eq(users.studentId, body.studentId)) })
@@ -381,7 +408,7 @@ export const updateUser = async (req: AuthenticatedRequest, res: Response) => {
         ]);
         
         const duplicateFields: string[] = [];
-        if (emailConflict) duplicateFields.push("email");
+        if (emailConflict || officerEmailConflict) duplicateFields.push("email");
         if (studentIdConflict) duplicateFields.push("studentId");
         if (studentLRNConflict) duplicateFields.push("studentLRN");
         
@@ -416,13 +443,15 @@ export const updateUser = async (req: AuthenticatedRequest, res: Response) => {
                 : await uploadProfilePicture(profilePicture);
         }
         
-        const [updated] = await db.transaction(async (tx) => {
+        const transactionResult = await db.transaction(async (tx) => {
             if (emailChanged) {
+                await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`application:${body.email!.trim().toLowerCase()}`})::bigint)`);
+                if (await hasEmailConflictForUser(tx, body.email!, userId)) return { conflict: true as const };
                 await tx
                     .delete(passwordResetOTP)
                     .where(eq(passwordResetOTP.userEmail, existingUser.email));
             }
-            return tx
+            const [updated] = await tx
                 .update(users)
                 .set({
                     ...safeBody,
@@ -436,7 +465,12 @@ export const updateUser = async (req: AuthenticatedRequest, res: Response) => {
                 })
                 .where(eq(users.id, userId))
                 .returning();
+            return { conflict: false as const, updated };
         });
+        if (transactionResult.conflict) {
+            return res.status(409).json({ message: "Duplicate data found for: email", duplicateFields: ["email"] });
+        }
+        const updated = transactionResult.updated;
         
         if (!updated) {
             return res.status(500).json({ message: "Failed to update user" });
@@ -690,25 +724,57 @@ export const resetPassword = async (req: AuthenticatedRequest, res: Response) =>
     try {
         const email = z.string().email().parse(req.params.email);
         const newPassword = z.string().min(6).parse(req.body.password);
-        
-        const user = await db.query.users.findFirst({
-            where: eq(users.email, email)
-        });
-        
-        if (!user) {
-            console.error("User not found for email:", email);
-            return res.status(404).json({ message: "User not found" });
-        }
-        
-        if(user.isArchived){
-            return res.status(403).json({message: "This account is archived. Please contact the administrator."});
-        }
-        
+        const role = z.enum(["user", "admin", "officer"]).parse(req.body.role);
         const hashedPassword = await hashPassword(newPassword);
-        
-        await db.update(users).set({ password: hashedPassword, updatedAt: new Date() }).where(eq(users.email, email)).returning();
-        
-        res.status(200).json({ message: "Password reset successfully"});
+        const now = new Date();
+
+        if (role === "officer") {
+            const result = await db.transaction(async (tx) => {
+                const [officer] = await tx.select().from(attendanceOfficers)
+                    .where(eq(attendanceOfficers.email, email))
+                    .for("update");
+                if (!officer) return "not-found" as const;
+                if (officer.isArchived) return "archived" as const;
+                const [otp] = await tx.select().from(officerPasswordResetOTP)
+                    .where(eq(officerPasswordResetOTP.officerId, officer.id))
+                    .for("update");
+                if (!otp) return "verification-required" as const;
+                if (!otp.verifiedAt || otp.expiresAt <= now) return "verification-required" as const;
+                await tx.update(attendanceOfficers).set({
+                    password: hashedPassword,
+                    loginFailedAttempts: 0,
+                    loginLockedUntil: null,
+                    loginLastFailedAt: null,
+                    updatedAt: now,
+                }).where(eq(attendanceOfficers.id, officer.id));
+                await tx.delete(officerPasswordResetOTP).where(eq(officerPasswordResetOTP.id, otp.id));
+                return "success" as const;
+            });
+            if (result === "not-found") return res.status(404).json({ message: "User not found" });
+            if (result === "archived") return res.status(403).json({ message: "This account is archived. Please contact the administrator." });
+            if (result === "verification-required") return res.status(403).json({ message: "Verify the password reset OTP before setting a new password." });
+            return res.status(200).json({ message: "Password reset successfully" });
+        }
+
+        const result = await db.transaction(async (tx) => {
+            const [otp] = await tx.select().from(passwordResetOTP)
+                .where(eq(passwordResetOTP.userEmail, email))
+                .for("update");
+            if (!otp) return "verification-required" as const;
+            if (!otp.verifiedAt || otp.expiresAt <= now) return "verification-required" as const;
+            const [user] = await tx.select().from(users)
+                .where(and(eq(users.email, email), eq(users.role, role)))
+                .for("update");
+            if (!user) return "not-found" as const;
+            if (user.isArchived) return "archived" as const;
+            await tx.update(users).set({ password: hashedPassword, updatedAt: now }).where(eq(users.id, user.id));
+            await tx.delete(passwordResetOTP).where(eq(passwordResetOTP.id, otp.id));
+            return "success" as const;
+        });
+        if (result === "not-found") return res.status(404).json({ message: "User not found" });
+        if (result === "archived") return res.status(403).json({ message: "This account is archived. Please contact the administrator." });
+        if (result === "verification-required") return res.status(403).json({ message: "Verify the password reset OTP before setting a new password." });
+        return res.status(200).json({ message: "Password reset successfully" });
     } 
     catch (e) {
         if (e instanceof z.ZodError) {

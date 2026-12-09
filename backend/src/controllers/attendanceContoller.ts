@@ -1,10 +1,11 @@
 import type {Response} from "express";
 import type {AuthenticatedRequest} from "../middlewares/authToken.ts";
-import {attendance, users, events} from "../db/schema.ts";
+import {attendance, users, events, userStrandSchema} from "../db/schema.ts";
 import {db} from "../db/connections.ts";
-import { eq, desc, and, or} from "drizzle-orm";
+import { eq, desc, and, or, gte, lt, sql, inArray } from "drizzle-orm";
 import { z } from "zod";
 import { io } from "../index.ts";
+import { isEventOngoing, isLateAttendance } from "../services/eventSchedule.ts";
 
 export const checkAttendance = async (req: AuthenticatedRequest, res: Response) => {
     try{
@@ -25,6 +26,9 @@ export const checkAttendance = async (req: AuthenticatedRequest, res: Response) 
         
         if (!eventExist) {
             return res.status(404).json({message: "Event not found"});
+        }
+        if (!isEventOngoing(eventExist)) {
+            return res.status(409).json({ message: "Attendance can only be marked while the event is ongoing." });
         }
         
         const attendanceRecord = await db.query.attendance.findFirst({
@@ -65,10 +69,11 @@ export const checkAttendance = async (req: AuthenticatedRequest, res: Response) 
 
 
 export const markAttendance = async (req: AuthenticatedRequest, res: Response) => {
-    try{      
+    try {
+        const { eventId, userId } = z.object({ eventId: z.uuid(), userId: z.uuid() }).parse(req.body);
         const studentExist = await db.query.users.findFirst({
             where: 
-                eq(users.id, req.body.userId)
+                eq(users.id, userId)
         });
         
         if (!studentExist) {
@@ -85,33 +90,28 @@ export const markAttendance = async (req: AuthenticatedRequest, res: Response) =
         
         const eventExist = await db.query.events.findFirst({
             where:
-                eq(events.id, req.body.eventId)
+                eq(events.id, eventId)
         });
         
         if (!eventExist) {
             return res.status(404).json({message: "Event not found"});
         }
-        
-        
-        const attendanceExist = await db.query.attendance.findFirst({
-            where: 
-                and(eq(attendance.userId, req.body.userId), eq(attendance.eventId, req.body.eventId))
-        });
-        
-        if (attendanceExist) {
-            return res.status(409).json({message: "Attendance already marked for this user and event"});
+        const attendedAt = new Date();
+        if (!isEventOngoing(eventExist, attendedAt)) {
+            return res.status(409).json({ message: "Attendance can only be marked while the event is ongoing." });
         }
-        
-        const newAttendance = {
-            ...req.body
-        };
-        
-        await db.insert(attendance).values(newAttendance);
+        const [newAttendance] = await db.insert(attendance).values({
+            eventId,
+            userId,
+            attendedAt,
+            isLate: isLateAttendance(eventExist, attendedAt),
+        }).onConflictDoNothing().returning();
+        if (!newAttendance) return res.status(409).json({ message: "Attendance already marked for this user and event." });
         
         // Emit a socket event to notify the user that their attendance has been marked
-        io.to(`userId-${req.body.userId}`).emit("attendance:marked", {
+        io.to(`userId-${userId}`).emit("attendance:marked", {
             message: `New attendance recorded for ${eventExist.eventName}.`,
-            eventId: req.body.eventId,
+            eventId,
             eventName: eventExist.eventName,
             attendance: newAttendance,
         });
@@ -119,6 +119,7 @@ export const markAttendance = async (req: AuthenticatedRequest, res: Response) =
         res.status(201).json({message: "Attendance marked successfully", attendance: newAttendance});
     }
     catch(e){
+        if (e instanceof z.ZodError) return res.status(400).json({ message: "Invalid attendance data." });
         console.error("Error marking attendance:", e);
         res.status(500).json({message: "Error marking attendance"});
     }
@@ -126,31 +127,67 @@ export const markAttendance = async (req: AuthenticatedRequest, res: Response) =
 
 
 
+const queryValues = (value: unknown) => value === undefined ? [] : Array.isArray(value) ? value : [value];
+
+const getAttendanceFilterCondition = (query: Record<string, unknown>) => {
+    const strands = z.array(userStrandSchema).parse(query.strand === undefined ? [] : queryValues(query.strand));
+    const sectionPairs = z.array(z.string().regex(/^(ICT|HRCTO|GAS|HUMSS|ABM|STEM|AAD)\|12-\d+$/))
+        .parse(query.strandSection === undefined ? [] : queryValues(query.strandSection))
+        .map((value) => {
+            const [strand, section] = value.split("|");
+            return { strand: userStrandSchema.parse(strand), section: z.string().parse(section) };
+        });
+    const legacySection = z.string().optional().parse(query.section);
+    if (legacySection) {
+        const scopedStrands = [...new Set([...strands, ...sectionPairs.map(({ strand }) => strand)])];
+        return scopedStrands.length
+            ? or(...scopedStrands.map((strand) => and(eq(users.studentStrand, strand), eq(users.studentSection, legacySection))))
+            : eq(users.studentSection, legacySection);
+    }
+
+    const scopedStrands = [...new Set([...strands, ...sectionPairs.map(({ strand }) => strand)])];
+    if (scopedStrands.length === 0) return undefined;
+    return or(...scopedStrands.map((strand) => {
+        const sections = sectionPairs.filter((pair) => pair.strand === strand).map((pair) => pair.section);
+        return sections.length
+            ? and(eq(users.studentStrand, strand), inArray(users.studentSection, sections))
+            : eq(users.studentStrand, strand);
+    }));
+};
+
+const activeAttendanceCondition = and(
+    eq(attendance.isArchived, false),
+    eq(attendance.isArchivedByEvent, false),
+    eq(attendance.isArchivedByStudent, false),
+    eq(events.isArchived, false),
+);
+
+const archivedAttendanceCondition = or(
+    eq(attendance.isArchivedByEvent, true),
+    eq(attendance.isArchivedByStudent, true),
+    eq(attendance.isArchived, true),
+);
+
 export const getAllEventWithAttendance = async (_req: AuthenticatedRequest, res: Response) => {
     try {
-        const attendanceList = await db.query.attendance.findMany({
-            where: and(eq(attendance.isArchived, false), eq(attendance.isArchivedByEvent, false), eq(attendance.isArchivedByStudent, false)),
-            with: {
-                event: true,
-            },
-            orderBy: desc(attendance.attendedAt)
-        });
-        
-        const nonDuplicateEvents = new Map();
-        
-        for (const record of attendanceList) {
-            if (!nonDuplicateEvents.has(record.eventId)) {
-                nonDuplicateEvents.set(record.eventId, record.event);
-            }
-        }
-        
-        const events = Array.from(nonDuplicateEvents.values());
-        
-        if (events.length === 0) {
-            return res.status(404).json({ message: "No events found" });
-        }
-        
-        res.status(200).json({ message: "Attendance fetched successfully", events: events });
+        const eventRows = await db.select({
+            id: events.id,
+            eventName: events.eventName,
+            eventDescription: events.eventDescription,
+            eventDate: events.eventDate,
+            eventStartTime: events.eventStartTime,
+            eventEndTime: events.eventEndTime,
+            lateTime: events.lateTime,
+            endedAt: events.endedAt,
+            eventLocation: events.eventLocation,
+            isArchived: events.isArchived,
+            attendanceCount: sql<number>`count(${attendance.id})::int`,
+        }).from(attendance)
+            .innerJoin(events, eq(attendance.eventId, events.id))
+            .where(activeAttendanceCondition)
+            .groupBy(events.id)
+            .orderBy(desc(events.eventDate), desc(events.eventStartTime));
+        return res.status(200).json({ message: "Attendance fetched successfully", events: eventRows });
     } 
     catch (e) {
         console.error("Error fetching attendance:", e);
@@ -162,35 +199,100 @@ export const getAllEventWithAttendance = async (_req: AuthenticatedRequest, res:
 
 export const getAllArchivedEventWithAttendance = async (_req: AuthenticatedRequest, res: Response) => {
     try {
-        const archivedAttendanceList = await db.query.attendance.findMany({
-            where: or(eq(attendance.isArchivedByEvent, true), eq(attendance.isArchivedByStudent, true), eq(attendance.isArchived, true)),
-            with: {
-                event: true,
-            },
-            orderBy: desc(attendance.attendedAt)
-        });
-        
-        const nonDuplicateEvents = new Map();
-        
-        for (const record of archivedAttendanceList) {
-            if (!nonDuplicateEvents.has(record.eventId)) {
-                nonDuplicateEvents.set(record.eventId, record.event);
-            }
-        }
-        
-        const events = Array.from(nonDuplicateEvents.values());
-        
-        if (events.length === 0) {
-            return res.status(404).json({ message: "No archived attendance found" });
-        }
-        
-        res.status(200).json({ message: "Archived events attendance fetched successfully", events: events });
+        const eventRows = await db.select({
+            id: events.id,
+            eventName: events.eventName,
+            eventDescription: events.eventDescription,
+            eventDate: events.eventDate,
+            eventStartTime: events.eventStartTime,
+            eventEndTime: events.eventEndTime,
+            lateTime: events.lateTime,
+            endedAt: events.endedAt,
+            eventLocation: events.eventLocation,
+            isArchived: events.isArchived,
+            attendanceCount: sql<number>`count(${attendance.id})::int`,
+        }).from(attendance)
+            .innerJoin(events, eq(attendance.eventId, events.id))
+            .where(archivedAttendanceCondition)
+            .groupBy(events.id)
+            .orderBy(desc(events.eventDate), desc(events.eventStartTime));
+        return res.status(200).json({ message: "Archived events attendance fetched successfully", events: eventRows });
     } catch (e) {
         console.error("Error fetching archived events attendance:", e);
         res.status(500).json({ message: "Error fetching events archived attendance" });
     }
 };
 
+export const getAttendanceMonths = async (req: AuthenticatedRequest, res: Response) => {
+    try {
+        const rosterFilter = getAttendanceFilterCondition(req.query);
+        const rows = await db.select({
+            eventId: attendance.eventId,
+            eventDate: events.eventDate,
+        }).from(attendance)
+            .innerJoin(events, eq(attendance.eventId, events.id))
+            .innerJoin(users, eq(users.id, attendance.userId))
+            .where(and(activeAttendanceCondition, rosterFilter));
+        const grouped = new Map<string, { eventIds: Set<string>; attendanceCount: number }>();
+        for (const row of rows) {
+            const key = row.eventDate.slice(0, 7);
+            const entry = grouped.get(key) ?? { eventIds: new Set<string>(), attendanceCount: 0 };
+            entry.eventIds.add(row.eventId);
+            entry.attendanceCount += 1;
+            grouped.set(key, entry);
+        }
+        return res.status(200).json({
+            months: [...grouped.entries()].map(([key, value]) => {
+                const parts = key.split("-").map(Number);
+                const year = Number(parts[0]);
+                const month = Number(parts[1]);
+                return { year, month, eventCount: value.eventIds.size, attendanceCount: value.attendanceCount };
+            }).sort((left, right) => right.year - left.year || right.month - left.month),
+        });
+    } catch (error) {
+        console.error("Error retrieving attendance months:", error);
+        return res.status(500).json({ message: "Unable to retrieve attendance months." });
+    }
+};
+
+export const getAttendanceEventsForMonth = async (req: AuthenticatedRequest, res: Response) => {
+    try {
+        const year = z.coerce.number().int().min(2000).max(9999).parse(req.query.year);
+        const month = z.coerce.number().int().min(1).max(12).parse(req.query.month);
+        const rosterFilter = getAttendanceFilterCondition(req.query);
+        const start = `${year}-${String(month).padStart(2, "0")}-01`;
+        const endDate = new Date(Date.UTC(year, month, 1));
+        const end = `${endDate.getUTCFullYear()}-${String(endDate.getUTCMonth() + 1).padStart(2, "0")}-01`;
+        const eventsWithCounts = await db.select({
+            id: events.id,
+            eventName: events.eventName,
+            eventDescription: events.eventDescription,
+            eventDate: events.eventDate,
+            eventStartTime: events.eventStartTime,
+            eventEndTime: events.eventEndTime,
+            lateTime: events.lateTime,
+            endedAt: events.endedAt,
+            eventLocation: events.eventLocation,
+            isArchived: events.isArchived,
+            attendanceCount: sql<number>`count(${attendance.id})::int`,
+        }).from(events)
+            .innerJoin(attendance, eq(attendance.eventId, events.id))
+            .innerJoin(users, eq(users.id, attendance.userId))
+            .where(and(
+                activeAttendanceCondition,
+                gte(events.eventDate, start),
+                lt(events.eventDate, end),
+                rosterFilter,
+            ))
+            .groupBy(events.id)
+            .orderBy(desc(events.eventDate), desc(events.eventStartTime));
+        return res.status(200).json({ events: eventsWithCounts });
+    } catch (error) {
+        if (error instanceof z.ZodError) return res.status(400).json({ message: "Invalid month or year." });
+        console.error("Error retrieving attendance events:", error);
+        return res.status(500).json({ message: "Unable to retrieve attendance events." });
+    }
+};
 
 
 
@@ -232,6 +334,9 @@ export const getAttendanceByEventId = async (req: AuthenticatedRequest, res: Res
                 eventId: attendance.eventId,
                 strand: users.studentStrand,
                 section: users.studentSection,
+                username: users.username,
+                studentId: users.studentId,
+                studentLRN: users.studentLRN,
                 isLate: attendance.isLate, 
                 attendedAt: attendance.attendedAt,
                 isArchived: attendance.isArchived,
@@ -263,38 +368,29 @@ export const getAttendanceByEventId = async (req: AuthenticatedRequest, res: Res
 
 export const getEventWithAttendanceByStrandAndSection = async (req: AuthenticatedRequest, res: Response) => {
     try {
-        const strand = z.enum(["ICT", "HRCTO", "GAS", "HUMSS", "ABM", "STEM", "AAD"]).optional().parse(req.query.strand);
-        const section = z.string().optional().parse(req.query.section);
         const archived = req.query.archived === "true";
-        
-        const archivedCondition = archived
-            ? or(eq(attendance.isArchivedByEvent, true), eq(attendance.isArchivedByStudent, true), eq(attendance.isArchived, true))
-            : and(eq(attendance.isArchived, false), eq(attendance.isArchivedByEvent, false));
-        
-        const conditions = [archivedCondition];
-        if (strand) conditions.push(eq(users.studentStrand, strand));
-        if (section) conditions.push(eq(users.studentSection, section));
-        
-        const eventsWithAttendance = await db
-            .selectDistinct({
+        const rosterFilter = getAttendanceFilterCondition(req.query);
+        const statusFilter = archived ? archivedAttendanceCondition : activeAttendanceCondition;
+        const eventsWithAttendance = await db.select({
                 id: events.id,
                 eventName: events.eventName,
+                eventDescription: events.eventDescription,
                 eventDate: events.eventDate,
                 eventStartTime: events.eventStartTime,
                 eventEndTime: events.eventEndTime,
+                lateTime: events.lateTime,
                 endedAt: events.endedAt,
+                eventLocation: events.eventLocation,
+                isArchived: events.isArchived,
+                attendanceCount: sql<number>`count(${attendance.id})::int`,
             })
             .from(events)
             .innerJoin(attendance, eq(attendance.eventId, events.id))
             .innerJoin(users, eq(users.id, attendance.userId))
-            .where(and(...conditions))
-            .orderBy(desc(events.eventDate));
-        
-        if (eventsWithAttendance.length === 0) {
-            return res.status(404).json({ message: "No events found for this filter" });
-        }
-        
-        res.status(200).json({ message: "Events fetched successfully", events: eventsWithAttendance });
+            .where(and(statusFilter, rosterFilter))
+            .groupBy(events.id)
+            .orderBy(desc(events.eventDate), desc(events.eventStartTime));
+        return res.status(200).json({ message: "Events fetched successfully", events: eventsWithAttendance });
     }
     catch (e) {
         if (e instanceof z.ZodError) {
@@ -330,6 +426,45 @@ export const updateAttendance = async (req: AuthenticatedRequest, res: Response)
         res.status(500).json({ message: "Error updating attendance" });
     }
 }
+
+export const archiveAttendancesBulk = async (req: AuthenticatedRequest, res: Response) => {
+    try {
+        const ids = z.array(z.uuid()).min(1).refine((value) => new Set(value).size === value.length).parse(req.body.ids);
+        const archived = await db.update(attendance).set({ isArchived: true })
+            .where(and(
+                inArray(attendance.id, ids),
+                eq(attendance.isArchived, false),
+                eq(attendance.isArchivedByStudent, false),
+                eq(attendance.isArchivedByEvent, false),
+            )).returning({ id: attendance.id });
+        return res.status(200).json({ archivedCount: archived.length });
+    } catch (error) {
+        if (error instanceof z.ZodError) return res.status(400).json({ message: "Invalid attendance record selection." });
+        console.error("Error bulk archiving attendance:", error);
+        return res.status(500).json({ message: "Unable to archive selected attendance records." });
+    }
+};
+
+export const updateAttendancesBulk = async (req: AuthenticatedRequest, res: Response) => {
+    try {
+        const { ids, isLate } = z.object({
+            ids: z.array(z.uuid()).min(1).refine((value) => new Set(value).size === value.length),
+            isLate: z.boolean(),
+        }).parse(req.body);
+        const updated = await db.update(attendance).set({ isLate })
+            .where(and(
+                inArray(attendance.id, ids),
+                eq(attendance.isArchived, false),
+                eq(attendance.isArchivedByStudent, false),
+                eq(attendance.isArchivedByEvent, false),
+            )).returning({ id: attendance.id });
+        return res.status(200).json({ updatedCount: updated.length });
+    } catch (error) {
+        if (error instanceof z.ZodError) return res.status(400).json({ message: "Invalid attendance update." });
+        console.error("Error bulk updating attendance:", error);
+        return res.status(500).json({ message: "Unable to update selected attendance records." });
+    }
+};
 
 
 export const unarchiveAttendance = async (req: AuthenticatedRequest, res: Response) => {

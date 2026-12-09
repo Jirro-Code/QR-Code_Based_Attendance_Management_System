@@ -1,5 +1,10 @@
 import request from "supertest";
+import { vi } from "vitest";
 import app from "../src/server.ts";
+import db from "../src/db/connections.ts";
+import { attendanceOfficers } from "../src/db/schema.ts";
+import { sendPasswordResetOTP } from "../src/services/email.ts";
+import { comparePassword, hashPassword } from "../src/utils/password.ts";
 import { buildAdminLoginBody, buildAuthCookie, buildUserLoginBody, createTestUser, clearDatabase } from "./setup/dbHelpers.ts";
 
 
@@ -83,6 +88,49 @@ describe("Authentication Tests", () => {
                 .expect(404);
                 
             expect(response.body).toHaveProperty("message", "User not found");
+        });
+
+        it("supports one-time OTP password reset for attendance officers", async () => {
+            const email = `officer-reset-${Date.now()}@example.com`;
+            const employeeId = `${new Date().getFullYear()}-1234-ICP`;
+            await db.insert(attendanceOfficers).values({
+                fullName: "Reset Officer",
+                email,
+                employeeId,
+                password: await hashPassword("initial-password"),
+            });
+            vi.mocked(sendPasswordResetOTP).mockClear();
+
+            await request(app)
+                .patch(`/api/users/update-password/${encodeURIComponent(email)}`)
+                .send({ role: "officer", password: "new-password-123" })
+                .expect(403);
+
+            await request(app)
+                .post("/api/auth/forgotPassword")
+                .send({ email, role: "officer" })
+                .expect(200);
+            const [sentEmail] = vi.mocked(sendPasswordResetOTP).mock.calls.at(-1) ?? [];
+            if (!sentEmail) throw new Error("Officer reset OTP was not sent.");
+            const otp = vi.mocked(sendPasswordResetOTP).mock.calls.at(-1)?.[1];
+            if (!otp) throw new Error("Officer reset OTP was missing.");
+
+            await request(app)
+                .post("/api/auth/verifyOtp")
+                .send({ email, role: "officer", otp })
+                .expect(200);
+            await request(app)
+                .patch(`/api/users/update-password/${encodeURIComponent(email)}`)
+                .send({ role: "officer", password: "new-password-123" })
+                .expect(200);
+
+            const officer = await db.query.attendanceOfficers.findFirst();
+            expect(officer?.email).toBe(email);
+            expect(await comparePassword("new-password-123", officer!.password)).toBe(true);
+            await request(app)
+                .patch(`/api/users/update-password/${encodeURIComponent(email)}`)
+                .send({ role: "officer", password: "another-password-123" })
+                .expect(403);
         });
     });
     

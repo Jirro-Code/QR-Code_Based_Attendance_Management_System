@@ -1,5 +1,22 @@
 import db from "../../src/db/connections.ts";
-import { users, attendance, events, eventLocations, studentApplications, adminApplications, applicationSubmissions, attendanceOfficers, type NewUser, type NewEvent, type NewAttendance } from "../../src/db/schema.ts";
+import {
+    users,
+    attendance,
+    events,
+    eventLocations,
+    studentApplications,
+    adminApplications,
+    applicationSubmissions,
+    attendanceOfficers,
+    eventAttendanceOfficers,
+    officerPasswordResetOTP,
+    passwordResetOTP,
+    deviceRestrictions,
+    securityAttempts,
+    type NewUser,
+    type NewEvent,
+    type NewAttendance,
+} from "../../src/db/schema.ts";
 import { generateToken } from "../../src/utils/jwt.ts";
 import { hashPassword } from "../../src/utils/password.ts";
 
@@ -165,9 +182,14 @@ export const clearDatabase = async () => {
     await db.delete(applicationSubmissions).execute();
     await db.delete(studentApplications).execute();
     await db.delete(adminApplications).execute();
+    await db.delete(eventAttendanceOfficers).execute();
     await db.delete(attendance).execute();
     await db.delete(events).execute();
     await db.delete(eventLocations).execute();
+    await db.delete(officerPasswordResetOTP).execute();
     await db.delete(attendanceOfficers).execute();
+    await db.delete(passwordResetOTP).execute();
+    await db.delete(securityAttempts).execute();
+    await db.delete(deviceRestrictions).execute();
     await db.delete(users).execute();
 }

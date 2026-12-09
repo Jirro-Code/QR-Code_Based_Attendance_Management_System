@@ -4,6 +4,8 @@ import {events, eventLocations, users, attendance, attendanceOfficers, eventAtte
 import {db} from "../db/connections.ts";
 import { eq, desc, and, or, ilike, inArray, gte, lt, sql } from "drizzle-orm";
 import { z } from "zod";
+import { isEventOngoing } from "../services/eventSchedule.ts";
+import { assertOfficerAvailability, OfficerAvailabilityConflictError } from "../services/officerAvailability.ts";
 
 const DEFAULT_EVENT_LOCATIONS = ["Penthouse", "ICP Gym"];
 const MAX_EVENTS_PER_LOCATION_DAY = 3;
@@ -33,6 +35,13 @@ const getManilaMinute = (now = new Date()) => {
     return `${part("year")}-${part("month")}-${part("day")}T${part("hour")}:${part("minute")}`;
 };
 
+const assertValidLateTime = (startTime: string, lateTime: string, endTime: string) => {
+    const lateMinutes = timeInMinutes(lateTime);
+    if (lateMinutes < timeInMinutes(startTime) || lateMinutes >= timeInMinutes(endTime)) {
+        throw new EventRequestError("Late Time must be at or after the start time and before the end time.", 400);
+    }
+};
+
 const getManilaDate = (now = new Date()) => getManilaMinute(now).slice(0, 10);
 const getManilaTime = (now = new Date()) => getManilaMinute(now).slice(11);
 
@@ -51,21 +60,6 @@ const assertMinimumEventDuration = (startTime: string, endTime: string) => {
     if (timeInMinutes(endTime) - timeInMinutes(startTime) < 60) {
         throw new EventRequestError("An event must last at least 1 hour and end after its start time.", 400);
     }
-};
-
-type EventSchedule = {
-    eventDate: string;
-    eventStartTime: string | null;
-    eventEndTime: string | null;
-    endedAt: Date | null;
-    isArchived: boolean;
-};
-
-const isEventOngoing = (event: EventSchedule, now = new Date()) => {
-    if (event.isArchived || event.endedAt || !event.eventStartTime || !event.eventEndTime) return false;
-    const currentMinute = getManilaMinute(now);
-    return `${event.eventDate}T${event.eventStartTime.slice(0, 5)}` <= currentMinute
-        && currentMinute < `${event.eventDate}T${event.eventEndTime.slice(0, 5)}`;
 };
 
 const ensureEventLocation = async (tx: EventTransaction, value: string) => {
@@ -101,6 +95,12 @@ const syncEventOfficerAssignments = async (
     if (activeOfficers.length !== officerIds.length) {
         throw new EventRequestError("All assigned officers must be active accounts.", 400);
     }
+    const [event] = await tx.select({
+        eventDate: events.eventDate,
+        eventStartTime: events.eventStartTime,
+        eventEndTime: events.eventEndTime,
+    }).from(events).where(eq(events.id, eventId));
+    if (event) await assertOfficerAvailability(tx, officerIds, event, eventId);
 
     const assignments = await tx.select().from(eventAttendanceOfficers)
         .where(and(eq(eventAttendanceOfficers.eventId, eventId), eq(eventAttendanceOfficers.isActive, true)));
@@ -175,6 +175,9 @@ const respondToEventError = (error: unknown, res: Response, fallback: string) =>
     if (error instanceof EventRequestError) {
         return res.status(error.status).json({ message: error.message });
     }
+    if (error instanceof OfficerAvailabilityConflictError) {
+        return res.status(409).json({ message: error.message, officerIds: error.officerIds });
+    }
     console.error(fallback, error);
     return res.status(500).json({ message: fallback });
 };
@@ -184,12 +187,15 @@ export const createEvent = async (req: AuthenticatedRequest, res: Response) => {
         const { officerIds = [], ...eventData } = req.body;
         const [newEvent] = await db.transaction(async (tx) => {
             const eventLocation = await ensureEventLocation(tx, eventData.eventLocation);
+            const lateTime = eventData.lateTime ?? eventData.eventStartTime;
             assertFutureSchedule(eventData.eventDate, eventData.eventStartTime);
             assertMinimumEventDuration(eventData.eventStartTime, eventData.eventEndTime);
+            assertValidLateTime(eventData.eventStartTime, lateTime, eventData.eventEndTime);
             await assertSlotAvailable(tx, eventLocation, eventData.eventDate, eventData.eventStartTime, eventData.eventEndTime);
             const [event] = await tx.insert(events).values({
                 ...eventData,
                 eventLocation,
+                lateTime,
                 createdBy: req.user!.id,
             }).returning();
             if (officerIds.length) await syncEventOfficerAssignments(tx, event!.id, officerIds, req.user!.id);
@@ -329,6 +335,9 @@ export const updateEvent = async (req: AuthenticatedRequest, res: Response) => {
             const eventDate = eventUpdates.eventDate ?? existingEvent.eventDate;
             const eventStartTime = eventUpdates.eventStartTime ?? existingEvent.eventStartTime;
             const eventEndTime = eventUpdates.eventEndTime ?? existingEvent.eventEndTime;
+            const lateTime = eventUpdates.lateTime ?? existingEvent.lateTime ?? eventStartTime;
+            const lateTimeChanged = eventUpdates.lateTime !== undefined
+                && (eventUpdates.lateTime?.slice(0, 5) ?? null) !== (existingEvent.lateTime?.slice(0, 5) ?? null);
             const dateChanged = eventDate !== existingEvent.eventDate;
             const startTimeChanged = (eventStartTime?.slice(0, 5) ?? null) !== (existingEvent.eventStartTime?.slice(0, 5) ?? null);
             const endTimeChanged = (eventEndTime?.slice(0, 5) ?? null) !== (existingEvent.eventEndTime?.slice(0, 5) ?? null);
@@ -336,6 +345,18 @@ export const updateEvent = async (req: AuthenticatedRequest, res: Response) => {
             const scheduleChanged =
                 dateChanged || startTimeChanged || endTimeChanged || locationChanged;
             const ongoing = isEventOngoing(existingEvent);
+
+            if (lateTimeChanged) {
+                const [lateAttendance] = await tx.select({ id: attendance.id }).from(attendance)
+                    .where(and(eq(attendance.eventId, eventId), eq(attendance.isLate, true))).limit(1);
+                if (lateAttendance) {
+                    throw new EventRequestError("Late Time cannot be changed after Late attendance records exist.", 409);
+                }
+            }
+
+            if (eventStartTime && eventEndTime && lateTime) {
+                assertValidLateTime(eventStartTime, lateTime, eventEndTime);
+            }
 
             if (scheduleChanged) {
                 if (existingEvent.endedAt) {
@@ -353,6 +374,11 @@ export const updateEvent = async (req: AuthenticatedRequest, res: Response) => {
                 }
                 assertMinimumEventDuration(eventStartTime, eventEndTime);
                 if (!ongoing) assertFutureSchedule(eventDate, eventStartTime);
+                const officerIdsForSchedule = officerIds ?? (await tx.select({ officerId: eventAttendanceOfficers.officerId })
+                    .from(eventAttendanceOfficers)
+                    .where(and(eq(eventAttendanceOfficers.eventId, eventId), eq(eventAttendanceOfficers.isActive, true))))
+                    .map(({ officerId }) => officerId);
+                await assertOfficerAvailability(tx, officerIdsForSchedule, { eventDate, eventStartTime, eventEndTime }, eventId);
                 await assertSlotAvailable(tx, eventLocation, eventDate, eventStartTime, eventEndTime, eventId);
             }
 
@@ -362,6 +388,7 @@ export const updateEvent = async (req: AuthenticatedRequest, res: Response) => {
                 eventDate,
                 eventStartTime,
                 eventEndTime,
+                ...(lateTime ? { lateTime } : {}),
                 updatedAt: new Date(),
             }).where(eq(events.id, eventId)).returning();
             if (!updated) return [];

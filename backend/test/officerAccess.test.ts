@@ -7,6 +7,7 @@ const schedule: OfficerEventSchedule = {
     eventDate: "2026-12-10",
     eventStartTime: "15:00:00",
     eventEndTime: "16:00:00",
+    lateTime: "15:00:00",
     eventLocation: "Test Location",
     endedAt: null,
     isArchived: false,

@@ -5,6 +5,7 @@ import { db } from "../db/connections.ts";
 import {
     adminApplications,
     applicationSubmissions,
+    attendanceOfficers,
     studentApplications,
     userStrandSchema,
     users,
@@ -25,6 +26,7 @@ import {
     getApplicationSubmissionLimitStatus,
 } from "../services/applicationLimit.ts";
 import { hashPassword } from "../utils/password.ts";
+import { isValidStudentSection } from "../services/studentSections.ts";
 
 type ApplicationType = "student" | "admin";
 type ApplicationStatus = "pending" | "approved" | "rejected";
@@ -38,6 +40,15 @@ const studentSubmissionSchema = z.object({
     studentId: z.string().regex(/^\d{4}-\d{4}-ICP$/, "Student ID must use the format 2025-0000-ICP."),
     studentStrand: userStrandSchema,
     studentSection: z.string().trim().regex(/^12-\d+$/, "Section must use the format 12-# (for example, 12-12)."),
+}).refine((value) => isValidStudentSection(value.studentStrand, value.studentSection), {
+    path: ["studentSection"],
+    message: "Section does not belong to the selected strand.",
+});
+
+const studentDuplicateFieldsSchema = z.object({
+    email: z.email().transform((email) => email.trim().toLowerCase()),
+    studentLRN: z.string().regex(/^\d{12}$/),
+    studentId: z.string().regex(/^\d{4}-\d{4}-ICP$/),
 });
 
 
@@ -180,10 +191,11 @@ const sendApplicationEmail = async ( type: ApplicationType, applicationId: strin
 
 
 const hasRegisteredEmail = async (tx: Parameters<Parameters<typeof db.transaction>[0]>[0], email: string) => {
-    return Boolean(await tx.query.users.findFirst({
-        where: eq(users.email, email),
-        columns: { id: true },
-    }));
+    const [[user], [officer]] = await Promise.all([
+        tx.select({ id: users.id }).from(users).where(eq(users.email, email)).limit(1),
+        tx.select({ id: attendanceOfficers.id }).from(attendanceOfficers).where(eq(attendanceOfficers.email, email)).limit(1),
+    ]);
+    return Boolean(user || officer);
 };
 
 
@@ -297,7 +309,7 @@ export const checkRegisteredAccountDuplicates = async (req: Request, res: Respon
 
     try {
         if (type === "student") {
-            const parsed = studentSubmissionSchema.pick({ email: true, studentId: true, studentLRN: true }).safeParse({
+            const parsed = studentDuplicateFieldsSchema.safeParse({
                 email: req.query.email,
                 studentId: req.query.studentId,
                 studentLRN: req.query.studentLRN,
@@ -324,6 +336,7 @@ export const checkRegisteredAccountDuplicates = async (req: Request, res: Respon
         return res.json({ duplicateFields });
     }
     catch (error) {
+        console.error("Unable to check registered account duplicates:", error);
         return res.status(500).json({ message: "Unable to check for duplicate information." });
     }
 };
@@ -624,7 +637,7 @@ const toPublicApplication = (application: typeof studentApplications.$inferSelec
         profilePictureUrl: application.profilePictureUrl
             ? generateProfilePictureSASUrl(application.profilePictureUrl)
             : null,
-        idPictureUrl: generateProfilePictureSASUrl(application.idPictureUrl),
+        idPictureUrl: application.idPictureUrl ? generateProfilePictureSASUrl(application.idPictureUrl) : null,
     };
 };
 
@@ -826,10 +839,11 @@ export const approveApplication = async (req: AuthenticatedRequest, res: Respons
 
 
 const hasAccountEmailConflict = async ( tx: Parameters<Parameters<typeof db.transaction>[0]>[0], email: string ) => {
-    return Boolean(await tx.query.users.findFirst({
-        where: eq(users.email, email),
-        columns: { id: true },
-    }));
+    const [[user], [officer]] = await Promise.all([
+        tx.select({ id: users.id }).from(users).where(eq(sql`lower(${users.email})`, email.toLowerCase())).limit(1),
+        tx.select({ id: attendanceOfficers.id }).from(attendanceOfficers).where(eq(sql`lower(${attendanceOfficers.email})`, email.toLowerCase())).limit(1),
+    ]);
+    return Boolean(user || officer);
 };
 
 
@@ -859,6 +873,8 @@ export const rejectApplication = async (req: AuthenticatedRequest, res: Response
                     completeName: studentApplications.completeName,
                     email: studentApplications.email,
                     rejectionReason: studentApplications.rejectionReason,
+                    idPictureUrl: studentApplications.idPictureUrl,
+                    profilePictureUrl: studentApplications.profilePictureUrl,
                 })
             :
             await db.update(adminApplications).set(values)
@@ -868,6 +884,8 @@ export const rejectApplication = async (req: AuthenticatedRequest, res: Response
                     completeName: adminApplications.completeName,
                     email: adminApplications.email,
                     rejectionReason: adminApplications.rejectionReason,
+                    idPictureUrl: adminApplications.idPictureUrl,
+                    profilePictureUrl: adminApplications.profilePictureUrl,
                 });
 
         if (!application) return res.status(409).json({ message: "Only pending applications can be rejected." });
@@ -880,7 +898,39 @@ export const rejectApplication = async (req: AuthenticatedRequest, res: Response
             application.rejectionReason!,
         );
 
-        return res.json({ message: "Application rejected.", notificationStatus: notification.sent ? "sent" : "failed", notificationError: notification.error });
+        const imageCleanup = await Promise.allSettled([
+            application.idPictureUrl ? deleteApplicationIdPicture(application.idPictureUrl) : Promise.resolve(),
+            application.profilePictureUrl ? deleteApplicationProfilePicture(application.profilePictureUrl) : Promise.resolve(),
+        ]);
+        const cleanupFields = {
+            ...(imageCleanup[0].status === "fulfilled" ? { idPictureUrl: null } : {}),
+            ...(imageCleanup[1].status === "fulfilled" ? { profilePictureUrl: null } : {}),
+        };
+        const imageCleanupError = imageCleanup
+            .map((result, index) => result.status === "rejected"
+                ? `${index === 0 ? "ID" : "Profile"} picture: ${result.reason instanceof Error ? result.reason.message : "Unknown Azure Blob Storage error."}`
+                : null)
+            .filter(Boolean)
+            .join(" ");
+
+        if (Object.keys(cleanupFields).length > 0) {
+            if (type === "student") {
+                await db.update(studentApplications).set(cleanupFields).where(eq(studentApplications.id, application.id));
+            } else {
+                await db.update(adminApplications).set(cleanupFields).where(eq(adminApplications.id, application.id));
+            }
+        }
+        if (imageCleanupError) {
+            console.error(`Unable to clean up images for rejected ${type} application ${application.id}:`, imageCleanupError);
+        }
+
+        return res.json({
+            message: "Application rejected.",
+            notificationStatus: notification.sent ? "sent" : "failed",
+            notificationError: notification.error,
+            imageCleanupStatus: imageCleanupError ? "failed" : "complete",
+            imageCleanupError: imageCleanupError || undefined,
+        });
     }
     catch (error) {
         console.error("Unable to reject application:", error);
@@ -953,7 +1003,7 @@ export const deleteRejectedApplication = async (req: AuthenticatedRequest, res: 
 
     try {
         await Promise.all([
-            deleteApplicationIdPicture(application.idPictureUrl),
+            application.idPictureUrl ? deleteApplicationIdPicture(application.idPictureUrl) : Promise.resolve(),
             application.profilePictureUrl
                 ? deleteApplicationProfilePicture(application.profilePictureUrl)
                 : Promise.resolve(),

@@ -26,7 +26,7 @@ const studentForm = (overrides: Record<string, string> = {}) => ({
     studentLRN: `${String(Math.floor(Math.random() * 1_000_000_000_000)).padStart(12, "0")}`,
     studentId: `${new Date().getFullYear()}-${String(Math.floor(Math.random() * 10_000)).padStart(4, "0")}-ICP`,
     studentStrand: "ICT",
-    studentSection: "12-12",
+    studentSection: "12-1",
     ...overrides,
 });
 
@@ -169,7 +169,7 @@ describe("Registration applications", () => {
     it("reports the field responsible for a database unique violation", async () => {
         const studentSubmission = await submitStudentApplication(studentForm()).expect(201);
         const [studentApplication] = await db.select().from(studentApplications);
-        vi.mocked(uploadApplicationIdPicture).mockResolvedValueOnce(studentApplication!.idPictureUrl);
+        vi.mocked(uploadApplicationIdPicture).mockResolvedValueOnce(studentApplication!.idPictureUrl!);
 
         const studentConflict = await submitStudentApplication(studentForm()).expect(409);
         expect(studentConflict.body).toMatchObject({
@@ -186,7 +186,7 @@ describe("Registration applications", () => {
         };
         await submitAdminApplication(adminFields).expect(201);
         const [adminApplication] = await db.select().from(adminApplications);
-        vi.mocked(uploadApplicationIdPicture).mockResolvedValueOnce(adminApplication!.idPictureUrl);
+        vi.mocked(uploadApplicationIdPicture).mockResolvedValueOnce(adminApplication!.idPictureUrl!);
         const adminConflict = await submitAdminApplication({
             ...adminFields,
             username: `${adminFields.username}-second`,
@@ -378,6 +378,9 @@ describe("Registration applications", () => {
             confirmPassword: "admin-password-123",
         };
         const submitted = await submitAdminApplication(fields).expect(201);
+        const [submittedApplication] = await db.select().from(adminApplications);
+        const originalIdPictureUrl = submittedApplication!.idPictureUrl;
+        const originalProfilePictureUrl = submittedApplication!.profilePictureUrl;
 
         const selfApprovalToken = await generateToken({
             id: testAdmin.id,
@@ -415,7 +418,11 @@ describe("Registration applications", () => {
             rejectionReason: "Please upload a clearer administrator ID.",
             rejectionEmailStatus: "failed",
             rejectionEmailAttempts: 1,
+            idPictureUrl: null,
+            profilePictureUrl: null,
         });
+        expect(vi.mocked(deleteApplicationIdPicture)).toHaveBeenCalledWith(originalIdPictureUrl);
+        expect(vi.mocked(deleteApplicationProfilePicture)).toHaveBeenCalledWith(originalProfilePictureUrl);
         expect(vi.mocked(sendApplicationRejectionEmail)).toHaveBeenCalledWith(
             fields.email,
             fields.completeName,
@@ -435,8 +442,6 @@ describe("Registration applications", () => {
             .delete(`/api/applications/admin/${submitted.body.application.id}`)
             .set("Cookie", buildAuthCookie(adminToken))
             .expect(200);
-        expect(vi.mocked(deleteApplicationIdPicture)).toHaveBeenCalledWith(rejected!.idPictureUrl);
-        expect(vi.mocked(deleteApplicationProfilePicture)).toHaveBeenCalledWith(rejected!.profilePictureUrl);
         expect(await db.select().from(adminApplications)).toHaveLength(0);
     });
 

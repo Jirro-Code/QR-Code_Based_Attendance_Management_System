@@ -1,4 +1,4 @@
-import { users, passwordResetOTP} from "../db/schema.ts";
+import { attendanceOfficers, officerPasswordResetOTP, users, passwordResetOTP } from "../db/schema.ts";
 import { db } from "../db/connections.ts";
 import { comparePassword } from "../utils/password.ts";
 import { sendPasswordResetOTP } from "../services/email.ts";
@@ -177,9 +177,62 @@ export const logoutUser = async (_req: AuthenticatedRequest, res: Response) => {
 
 export const forgotPassword = async (req: Request, res: Response) => {
     try{
-        const email = z.string().email().parse(req.body.email);
-        const role = z.enum(["user", "admin"]).parse(req.body.role);        
+        const email = z.string().email().parse(req.body.email).toLowerCase();
+        const role = z.enum(["user", "admin", "officer"]).parse(req.body.role);
         const deviceId = await prepareDeviceRequest(req, res);
+        if (role === "officer") {
+            const officer = await db.query.attendanceOfficers.findFirst({ where: eq(attendanceOfficers.email, email) });
+            if (!officer) return res.status(404).json({ message: "User not found" });
+            if (officer.isArchived) return res.status(403).json({ message: "This account is archived. Please contact the administrator." });
+
+            const now = new Date();
+            const existingOtp = await db.query.officerPasswordResetOTP.findFirst({
+                where: eq(officerPasswordResetOTP.officerId, officer.id),
+            });
+            if (existingOtp?.lockedUntil && existingOtp.lockedUntil > now) {
+                return res.status(423).json({ message: "OTP verification is temporarily locked.", lockedUntil: existingOtp.lockedUntil.toISOString() });
+            }
+            if (existingOtp?.resendAvailableAt && existingOtp.resendAvailableAt > now) {
+                return res.status(429).json({ message: "Please wait before requesting another OTP.", resendAvailableAt: existingOtp.resendAvailableAt.toISOString() });
+            }
+
+            const token = generatePasswordResetOTP();
+            const hashedToken = hashPasswordResetOTP(token);
+            const delivery = await sendPasswordResetOTP(officer.email, token);
+            if (delivery.rejected.some((recipient) => recipient.toLowerCase() === officer.email.toLowerCase())) {
+                return res.status(500).json({ message: "Failed to send OTP" });
+            }
+            const expiresAt = new Date(now.getTime() + 5 * 60 * 1000);
+            const resendAvailableAt = new Date(now.getTime() + 60 * 1000);
+            if (existingOtp) {
+                await db.update(officerPasswordResetOTP).set({
+                    tokenHash: hashedToken,
+                    expiresAt,
+                    resendAvailableAt,
+                    lockedUntil: null,
+                    verifiedAt: null,
+                    attempts: 0,
+                    createdAt: now,
+                }).where(eq(officerPasswordResetOTP.id, existingOtp.id));
+            } else {
+                await db.insert(officerPasswordResetOTP).values({
+                    officerId: officer.id,
+                    tokenHash: hashedToken,
+                    expiresAt,
+                    resendAvailableAt,
+                });
+            }
+            await recordSecurityAttempt({
+                deviceId,
+                ipAddress: req.ip ?? req.socket.remoteAddress ?? null,
+                action: "otp",
+                result: "success",
+            });
+            return res.status(200).json({
+                message: "Password reset OTP sent to email",
+                resendAvailableAt: resendAvailableAt.toISOString(),
+            });
+        }
         const user = await db.query.users.findFirst({
             where: and(eq(users.email, email), eq(users.role, role))
         });
@@ -277,13 +330,54 @@ export const forgotPassword = async (req: Request, res: Response) => {
 
 export const verifyOtp = async (req: Request, res: Response) => {
     try{
-        const email = z.string().email().parse(req.body.email);
-        const role = z.enum(["user", "admin"]).parse(req.body.role);
+        const email = z.string().email().parse(req.body.email).toLowerCase();
+        const role = z.enum(["user", "admin", "officer"]).parse(req.body.role);
         const otp = z.string().length(6).parse(req.body.otp);
         const now = new Date();
         
         const usesLegacyAccountLockout = !hasValidDeviceCookie(req);
         const deviceId = await prepareDeviceRequest(req, res);
+        if (role === "officer") {
+            const officer = await db.query.attendanceOfficers.findFirst({ where: eq(attendanceOfficers.email, email) });
+            if (!officer) {
+                await recordSecurityAttempt({ deviceId, ipAddress: req.ip ?? req.socket.remoteAddress ?? null, action: "otp", result: "failure" });
+                return res.status(404).json({ message: "User not found" });
+            }
+            if (officer.isArchived) return res.status(403).json({ message: "This account is archived. Please contact the administrator." });
+            const otpRecord = await db.query.officerPasswordResetOTP.findFirst({
+                where: eq(officerPasswordResetOTP.officerId, officer.id),
+            });
+            if (!otpRecord) return res.status(404).json({ message: "OTP expired. Please request a new one" });
+            if (otpRecord.expiresAt <= now) {
+                await db.delete(officerPasswordResetOTP).where(eq(officerPasswordResetOTP.id, otpRecord.id));
+                return res.status(410).json({ message: "OTP expired. Please request a new one" });
+            }
+            if (otpRecord.verifiedAt) return res.status(200).json({ message: "OTP confirmed. You can now reset your password." });
+            if (otpRecord.lockedUntil && otpRecord.lockedUntil > now) {
+                return res.status(423).json({ message: "Too many incorrect OTP attempts. Try again later.", lockedUntil: otpRecord.lockedUntil.toISOString() });
+            }
+            if (!verifyPasswordResetOTP(otp, otpRecord.tokenHash)) {
+                const attempts = otpRecord.attempts + 1;
+                const lockedUntil = attempts >= 3 ? new Date(now.getTime() + 15 * 60 * 1000) : null;
+                await db.update(officerPasswordResetOTP).set({
+                    attempts: lockedUntil ? 0 : attempts,
+                    lockedUntil,
+                }).where(eq(officerPasswordResetOTP.id, otpRecord.id));
+                await recordSecurityAttempt({ deviceId, ipAddress: req.ip ?? req.socket.remoteAddress ?? null, action: "otp", result: "failure" });
+                return res.status(lockedUntil ? 423 : 401).json({
+                    message: lockedUntil ? "Too many incorrect OTP attempts. Try again later." : "Invalid OTP",
+                    attemptsRemaining: lockedUntil ? 0 : 3 - attempts,
+                    ...(lockedUntil ? { lockedUntil: lockedUntil.toISOString() } : {}),
+                });
+            }
+            await db.update(officerPasswordResetOTP).set({
+                verifiedAt: now,
+                attempts: 0,
+                lockedUntil: null,
+            }).where(eq(officerPasswordResetOTP.id, otpRecord.id));
+            await recordSecurityAttempt({ deviceId, ipAddress: req.ip ?? req.socket.remoteAddress ?? null, action: "otp", result: "success" });
+            return res.status(200).json({ message: "OTP confirmed. You can now reset your password." });
+        }
         
         const user = await db.query.users.findFirst({
             where: and(eq(users.email, email), eq(users.role, role))
@@ -418,7 +512,7 @@ export const verifyOtp = async (req: Request, res: Response) => {
             otpLastAttemptAt: null
         }).where(eq(users.id, user.id));
         
-        await db.delete(passwordResetOTP).where(eq(passwordResetOTP.userEmail, email)).execute();
+        await db.update(passwordResetOTP).set({ verifiedAt: now }).where(eq(passwordResetOTP.userEmail, email)).execute();
         
         res.status(200).json({message: "OTP confirmed. You can now reset your password."});
     } 
@@ -434,9 +528,29 @@ export const verifyOtp = async (req: Request, res: Response) => {
 
 export const getOtpStatus = async (req: Request, res: Response) => {
     try {
-        const email = z.string().email().parse(req.query.email);
-        const role = z.enum(["user", "admin"]).parse(req.query.role);
+        const email = z.string().email().parse(req.query.email).toLowerCase();
+        const role = z.enum(["user", "admin", "officer"]).parse(req.query.role);
         const deviceId = await prepareDeviceRequest(req, res);
+        if (role === "officer") {
+            const officer = await db.query.attendanceOfficers.findFirst({ where: eq(attendanceOfficers.email, email) });
+            if (!officer) return res.status(404).json({ message: "User not found" });
+            if (officer.isArchived) return res.status(403).json({ message: "This account is archived. Please contact the administrator." });
+            const otpRecord = await db.query.officerPasswordResetOTP.findFirst({
+                where: eq(officerPasswordResetOTP.officerId, officer.id),
+            });
+            if (!otpRecord) return res.status(404).json({ message: "OTP not found" });
+            if (otpRecord.expiresAt <= new Date()) {
+                await db.delete(officerPasswordResetOTP).where(eq(officerPasswordResetOTP.id, otpRecord.id));
+                return res.status(410).json({ message: "OTP expired. Please request a new one" });
+            }
+            return res.status(200).json({
+                expiresAt: otpRecord.expiresAt.toISOString(),
+                resendAvailableAt: otpRecord.resendAvailableAt?.toISOString() ?? null,
+                lockedUntil: otpRecord.lockedUntil?.toISOString() ?? null,
+                restrictedUntil: otpRecord.lockedUntil?.toISOString() ?? null,
+                verified: Boolean(otpRecord.verifiedAt),
+            });
+        }
         const user = await db.query.users.findFirst({
             where: and(eq(users.email, email), eq(users.role, role))
         });
@@ -468,7 +582,8 @@ export const getOtpStatus = async (req: Request, res: Response) => {
             expiresAt: otpRecord.expiresAt.toISOString(),
             resendAvailableAt: otpRecord.resendAvailableAt?.toISOString() ?? null,
             lockedUntil: restrictedUntil,
-            restrictedUntil
+            restrictedUntil,
+            verified: Boolean(otpRecord.verifiedAt),
         });
     }
     catch (e) {

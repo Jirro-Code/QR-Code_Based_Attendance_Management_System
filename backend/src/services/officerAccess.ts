@@ -1,6 +1,7 @@
 import { and, eq } from "drizzle-orm";
 import { db } from "../db/connections.ts";
 import { eventAttendanceOfficers, events } from "../db/schema.ts";
+import { getEventStatus } from "./eventSchedule.ts";
 
 const PHT_OFFSET_MS = 8 * 60 * 60 * 1000;
 const ONE_HOUR_MS = 60 * 60 * 1000;
@@ -11,6 +12,7 @@ export type OfficerEventSchedule = {
     eventDate: string;
     eventStartTime: string | null;
     eventEndTime: string | null;
+    lateTime: string | null;
     eventLocation: string;
     endedAt: Date | null;
     isArchived: boolean;
@@ -72,6 +74,7 @@ export const getAssignedOfficerEvents = async (officerId: string): Promise<Offic
         eventDate: events.eventDate,
         eventStartTime: events.eventStartTime,
         eventEndTime: events.eventEndTime,
+        lateTime: events.lateTime,
         eventLocation: events.eventLocation,
         endedAt: events.endedAt,
         isArchived: events.isArchived,
@@ -83,6 +86,9 @@ export const getAssignedOfficerEvents = async (officerId: string): Promise<Offic
         ));
     return assignments;
 };
+
+export const getOngoingOfficerEvents = (events: OfficerAccessibleEvent[], now = new Date()) =>
+    events.filter((event) => getEventStatus(event, now) === "Ongoing");
 
 export const formatOfficerAccessTime = (date: Date) => date.toLocaleString("en-PH", {
     timeZone: "Asia/Manila",

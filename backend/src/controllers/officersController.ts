@@ -1,18 +1,21 @@
 import type { Request, Response } from "express";
 import { and, desc, eq, ilike, inArray, or, sql } from "drizzle-orm";
 import { db } from "../db/connections.ts";
-import { attendance, attendanceOfficers, eventAttendanceOfficers, events, users } from "../db/schema.ts";
+import { attendance, attendanceOfficers, eventAttendanceOfficers, events, officerPasswordResetOTP, users } from "../db/schema.ts";
 import type { AuthenticatedRequest, OfficerAuthenticatedRequest } from "../middlewares/authToken.ts";
 import { comparePassword, hashPassword } from "../utils/password.ts";
 import { generateToken } from "../utils/jwt.ts";
 import { isValidEmployeeId } from "../services/officerValidation.ts";
-import { formatOfficerAccessTime, getAssignedOfficerEvents, getOfficerEventAccessState } from "../services/officerAccess.ts";
+import { formatOfficerAccessTime, getAssignedOfficerEvents, getOfficerEventAccessState, getOngoingOfficerEvents } from "../services/officerAccess.ts";
+import { isEventOngoing, isLateAttendance } from "../services/eventSchedule.ts";
+import { assertOfficerAvailability, getUnavailableOfficerIds, OfficerAvailabilityConflictError } from "../services/officerAvailability.ts";
 import { prepareDeviceRequest, recordSecurityAttempt } from "../services/deviceSecurity.ts";
 import { env } from "../../env.ts";
 import ms from "ms";
 import { z } from "zod";
 import { generateProfilePictureSASUrl } from "../services/azureBlob.ts";
 import { io } from "../index.ts";
+import { sendOfficerAccountCreatedEmail } from "../services/email.ts";
 
 const isProduction = process.env.NODE_ENV === "production";
 const officerCookieOptions = {
@@ -37,22 +40,71 @@ const isUniqueViolation = (error: unknown) => {
     return false;
 };
 
+const hasOfficerEmailConflict = async (
+    tx: Parameters<Parameters<typeof db.transaction>[0]>[0],
+    email: string,
+    exceptOfficerId?: string,
+) => {
+    const normalizedEmail = email.trim().toLowerCase();
+    const [[user], [officer]] = await Promise.all([
+        tx.select({ id: users.id }).from(users)
+            .where(eq(sql`lower(${users.email})`, normalizedEmail)).limit(1),
+        tx.select({ id: attendanceOfficers.id }).from(attendanceOfficers)
+            .where(and(
+                eq(sql`lower(${attendanceOfficers.email})`, normalizedEmail),
+                exceptOfficerId ? sql`${attendanceOfficers.id} <> ${exceptOfficerId}` : undefined,
+            )).limit(1),
+    ]);
+    return Boolean(user || officer);
+};
+
 export const loginAttendanceOfficer = async (req: Request, res: Response) => {
     try {
         const deviceId = await prepareDeviceRequest(req, res);
-        const email = String(req.body.email).trim().toLowerCase();
+        const employeeId = String(req.body.employeeId).trim().toUpperCase();
         const officer = await db.query.attendanceOfficers.findFirst({
-            where: eq(attendanceOfficers.email, email),
+            where: eq(attendanceOfficers.employeeId, employeeId),
         });
 
-        if (!officer || !(await comparePassword(req.body.password, officer.password))) {
+        if (!officer) {
             await recordSecurityAttempt({
                 deviceId,
                 ipAddress: req.ip ?? req.socket.remoteAddress ?? null,
                 action: "login",
                 result: "failure",
             });
-            return res.status(401).json({ message: "Invalid email or password." });
+            return res.status(401).json({ message: "Invalid Employee ID or password." });
+        }
+        const now = new Date();
+        if (officer.loginLockedUntil && officer.loginLockedUntil > now) {
+            return res.status(423).json({
+                message: "Too many incorrect login attempts. Please try again later.",
+                lockedUntil: officer.loginLockedUntil.toISOString(),
+            });
+        }
+        if (!(await comparePassword(req.body.password, officer.password))) {
+            const attempts = officer.loginLastFailedAt && now.getTime() - officer.loginLastFailedAt.getTime() < 4 * 24 * 60 * 60 * 1000
+                ? officer.loginFailedAttempts + 1
+                : 1;
+            const lockMinutes = new Map([
+                [5, 3], [8, 5], [11, 10], [14, 15], [17, 30], [20, 60], [23, 180], [26, 1440], [29, 4320],
+            ]).get(attempts) ?? 0;
+            const lockedUntil = lockMinutes ? new Date(now.getTime() + lockMinutes * 60 * 1000) : null;
+            await db.update(attendanceOfficers).set({
+                loginFailedAttempts: attempts,
+                loginLastFailedAt: now,
+                loginLockedUntil: lockedUntil,
+            }).where(eq(attendanceOfficers.id, officer.id));
+            await recordSecurityAttempt({
+                deviceId,
+                ipAddress: req.ip ?? req.socket.remoteAddress ?? null,
+                action: "login",
+                result: lockedUntil ? "blocked" : "failure",
+            });
+            return res.status(lockedUntil ? 423 : 401).json({
+                message: lockedUntil ? `Too many incorrect login attempts. Try again in ${lockMinutes} minutes.` : "Invalid Employee ID or password.",
+                ...(lockedUntil ? { lockedUntil: lockedUntil.toISOString() } : {}),
+            });
         }
         if (officer.isArchived) {
             return res.status(403).json({ message: "This officer account is archived. Please contact the administrator." });
@@ -78,6 +130,11 @@ export const loginAttendanceOfficer = async (req: Request, res: Response) => {
             isActive: true,
         });
         res.cookie("token", token, officerCookieOptions);
+        await db.update(attendanceOfficers).set({
+            loginFailedAttempts: 0,
+            loginLockedUntil: null,
+            loginLastFailedAt: null,
+        }).where(eq(attendanceOfficers.id, officer.id));
         await recordSecurityAttempt({
             deviceId,
             ipAddress: req.ip ?? req.socket.remoteAddress ?? null,
@@ -97,7 +154,7 @@ export const getOfficerSelf = async (req: OfficerAuthenticatedRequest, res: Resp
     }
     return res.status(200).json({
         officer: asPublicOfficer(req.officer),
-        events: req.accessibleEvents.map((event) => ({
+        events: getOngoingOfficerEvents(req.accessibleEvents).map((event) => ({
             ...event,
             accessStartsAt: formatOfficerAccessTime(event.accessStartsAt),
             accessEndsAt: formatOfficerAccessTime(event.accessEndsAt),
@@ -144,20 +201,75 @@ export const getOfficerManagementList = async (req: AuthenticatedRequest, res: R
     }
 };
 
+export const getAvailableOfficerCandidates = async (req: AuthenticatedRequest, res: Response) => {
+    try {
+        const search = typeof req.query.search === "string" ? req.query.search.trim() : "";
+        const officers = await db.select().from(attendanceOfficers).where(and(
+            eq(attendanceOfficers.isArchived, false),
+            search ? or(
+                ilike(attendanceOfficers.fullName, `%${search}%`),
+                ilike(attendanceOfficers.email, `%${search}%`),
+                ilike(attendanceOfficers.employeeId, `%${search}%`),
+            ) : undefined,
+        )).orderBy(desc(attendanceOfficers.updatedAt));
+        const eventDate = typeof req.query.eventDate === "string" ? req.query.eventDate : "";
+        const eventStartTime = typeof req.query.eventStartTime === "string" ? req.query.eventStartTime : "";
+        const eventEndTime = typeof req.query.eventEndTime === "string" ? req.query.eventEndTime : "";
+        if (eventDate && eventStartTime && eventEndTime) {
+            const unavailableIds = await getUnavailableOfficerIds(officers.map(({ id }) => id), {
+                eventDate,
+                eventStartTime,
+                eventEndTime,
+            }, typeof req.query.eventId === "string" ? req.query.eventId : undefined);
+            return res.status(200).json({ officers: officers.filter(({ id }) => !unavailableIds.has(id)).map(asPublicOfficer) });
+        }
+        return res.status(200).json({ officers: officers.map(asPublicOfficer) });
+    } catch (error) {
+        console.error("Error retrieving available officers:", error);
+        return res.status(500).json({ message: "Unable to retrieve available attendance officers." });
+    }
+};
+
 export const createAttendanceOfficer = async (req: Request, res: Response) => {
     try {
         const { fullName, email, password, employeeId } = req.body;
         if (!isValidEmployeeId(employeeId)) {
             return res.status(400).json({ message: "Employee ID must use YYYY-NNNN-ICP with a year from 2014 through the current Philippine year." });
         }
-        const [officer] = await db.insert(attendanceOfficers).values({
-            fullName: fullName.trim(),
-            email: email.trim().toLowerCase(),
-            password: await hashPassword(password),
-            employeeId,
-        }).returning();
-        return res.status(201).json({ message: "Attendance officer created.", officer: asPublicOfficer(officer!) });
+        const normalizedEmail = email.trim().toLowerCase();
+        const hashedPassword = await hashPassword(password);
+        const [officer] = await db.transaction(async (tx) => {
+            await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`application:${normalizedEmail}`})::bigint)`);
+            if (await hasOfficerEmailConflict(tx, normalizedEmail)) throw new Error("OFFICER_EMAIL_CONFLICT");
+            return tx.insert(attendanceOfficers).values({
+                fullName: fullName.trim(),
+                email: normalizedEmail,
+                password: hashedPassword,
+                employeeId,
+            }).returning();
+        });
+        let notificationStatus: "sent" | "failed" = "sent";
+        let notificationError: string | undefined;
+        try {
+            const result = await sendOfficerAccountCreatedEmail(officer!.email, officer!.fullName, officer!.employeeId);
+            if (result.rejected.some((recipient) => recipient.toLowerCase() === officer!.email.toLowerCase())) {
+                throw new Error("The email provider rejected the officer address.");
+            }
+        } catch (error) {
+            notificationStatus = "failed";
+            notificationError = error instanceof Error ? error.message : "Officer notification email failed.";
+            console.error(`Unable to send officer account notification for ${officer!.id}:`, error);
+        }
+        return res.status(201).json({
+            message: "Attendance officer created.",
+            officer: asPublicOfficer(officer!),
+            notificationStatus,
+            notificationError,
+        });
     } catch (error) {
+        if (error instanceof Error && error.message === "OFFICER_EMAIL_CONFLICT") {
+            return res.status(409).json({ message: "This email address is already associated with an account or application." });
+        }
         if (isUniqueViolation(error)) return res.status(409).json({ message: "An officer already uses this email or Employee ID." });
         console.error("Error creating attendance officer:", error);
         return res.status(500).json({ message: "Unable to create attendance officer." });
@@ -176,13 +288,28 @@ export const updateAttendanceOfficer = async (req: Request, res: Response) => {
         if (email !== undefined) updates.email = email.trim().toLowerCase();
         if (employeeId !== undefined) updates.employeeId = employeeId;
         if (password !== undefined) updates.password = await hashPassword(password);
-        const [officer] = await db.update(attendanceOfficers)
-            .set(updates)
-            .where(eq(attendanceOfficers.id, id))
-            .returning();
+        const [officer] = await db.transaction(async (tx) => {
+            const existing = await tx.query.attendanceOfficers.findFirst({ where: eq(attendanceOfficers.id, id) });
+            if (!existing) return [];
+            const normalizedEmail = updates.email?.trim().toLowerCase();
+            if (normalizedEmail && normalizedEmail !== existing.email.toLowerCase()) {
+                await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`application:${normalizedEmail}`})::bigint)`);
+                if (await hasOfficerEmailConflict(tx, normalizedEmail, id)) throw new Error("OFFICER_EMAIL_CONFLICT");
+                await tx.delete(officerPasswordResetOTP)
+                    .where(eq(officerPasswordResetOTP.officerId, existing.id));
+                updates.email = normalizedEmail;
+            }
+            return tx.update(attendanceOfficers)
+                .set(updates)
+                .where(eq(attendanceOfficers.id, id))
+                .returning();
+        });
         if (!officer) return res.status(404).json({ message: "Attendance officer not found." });
         return res.status(200).json({ message: "Attendance officer updated.", officer: asPublicOfficer(officer) });
     } catch (error) {
+        if (error instanceof Error && error.message === "OFFICER_EMAIL_CONFLICT") {
+            return res.status(409).json({ message: "This email address is already associated with an account or application." });
+        }
         if (isUniqueViolation(error)) return res.status(409).json({ message: "An officer already uses this email or Employee ID." });
         console.error("Error updating attendance officer:", error);
         return res.status(500).json({ message: "Unable to update attendance officer." });
@@ -262,6 +389,13 @@ export const updateEventOfficerAssignments = async (req: AuthenticatedRequest, r
         }
 
         await db.transaction(async (tx) => {
+            const [eventSchedule] = await tx.select({
+                eventDate: events.eventDate,
+                eventStartTime: events.eventStartTime,
+                eventEndTime: events.eventEndTime,
+            }).from(events).where(eq(events.id, eventId)).for("update");
+            if (!eventSchedule) throw new Error("ACTIVE_EVENT_NOT_FOUND");
+            await assertOfficerAvailability(tx, officerIds, eventSchedule, eventId);
             const assignments = await tx.select().from(eventAttendanceOfficers)
                 .where(and(eq(eventAttendanceOfficers.eventId, eventId), eq(eventAttendanceOfficers.isActive, true)));
             const wanted = new Set(officerIds);
@@ -288,18 +422,22 @@ export const updateEventOfficerAssignments = async (req: AuthenticatedRequest, r
         });
         return getEventOfficerAssignments(req, res);
     } catch (error) {
+        if (error instanceof OfficerAvailabilityConflictError) {
+            return res.status(409).json({ message: error.message, officerIds: error.officerIds });
+        }
+        if (error instanceof Error && error.message === "ACTIVE_EVENT_NOT_FOUND") return res.status(404).json({ message: "Active event not found." });
         console.error("Error updating event officer assignments:", error);
         return res.status(500).json({ message: "Unable to update event officer assignments." });
     }
 };
 
 const requireOfficerEvent = (req: OfficerAuthenticatedRequest, eventId: string) => {
-    if (!req.accessibleEvents?.some((event) => event.id === eventId)) return null;
-    return req.accessibleEvents.find((event) => event.id === eventId) ?? null;
+    const event = req.accessibleEvents?.find((assignedEvent) => assignedEvent.id === eventId);
+    return event && isEventOngoing(event) ? event : null;
 };
 
 export const getOfficerEvents = (req: OfficerAuthenticatedRequest, res: Response) => {
-    return res.status(200).json({ events: req.accessibleEvents ?? [] });
+    return res.status(200).json({ events: getOngoingOfficerEvents(req.accessibleEvents ?? []) });
 };
 
 export const getOfficerStudent = async (req: OfficerAuthenticatedRequest, res: Response) => {
@@ -360,19 +498,26 @@ export const checkOfficerAttendance = async (req: OfficerAuthenticatedRequest, r
 
 export const markOfficerAttendance = async (req: OfficerAuthenticatedRequest, res: Response) => {
     try {
-        const { eventId, userId, isLate } = z.object({
+        const { eventId, userId } = z.object({
             eventId: z.uuid(),
             userId: z.uuid(),
-            isLate: z.boolean(),
         }).parse(req.body);
         const event = requireOfficerEvent(req, eventId);
         if (!event) return res.status(403).json({ message: "This event is not currently assigned to you." });
+        if (!isEventOngoing(event)) return res.status(409).json({ message: "Attendance can only be marked while the event is ongoing." });
         const student = await db.query.users.findFirst({
             where: and(eq(users.id, userId), eq(users.role, "user"), eq(users.isArchived, false)),
             columns: { id: true },
         });
         if (!student) return res.status(404).json({ message: "Active student not found." });
-        const [record] = await db.insert(attendance).values({ eventId, userId, isLate }).returning();
+        const attendedAt = new Date();
+        const [record] = await db.insert(attendance).values({
+            eventId,
+            userId,
+            attendedAt,
+            isLate: isLateAttendance(event, attendedAt),
+        }).onConflictDoNothing().returning();
+        if (!record) return res.status(409).json({ message: "Attendance is already marked for this student and event." });
         io.to(`userId-${userId}`).emit("attendance:marked", {
             message: `New attendance recorded for ${event.eventName}.`,
             eventId,

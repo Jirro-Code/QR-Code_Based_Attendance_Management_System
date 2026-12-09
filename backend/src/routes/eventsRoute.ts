@@ -33,6 +33,7 @@ const createEventSchema = z.object({
     eventDate: z.iso.date("Invalid event date"),
     eventStartTime: eventTimeSchema,
     eventEndTime: eventTimeSchema,
+    lateTime: eventTimeSchema.optional(),
     eventLocation: z.string().trim().min(2, "Event location must be at least 2 characters long").max(255),
     officerIds: z.array(z.uuid()).refine((ids) => new Set(ids).size === ids.length, "Officer IDs must be unique.").optional(),
 });
@@ -44,6 +45,7 @@ const updateEventSchema = z.object({
     eventDate: z.iso.date("Invalid event date").optional(),
     eventStartTime: eventTimeSchema.optional(),
     eventEndTime: eventTimeSchema.optional(),
+    lateTime: eventTimeSchema.optional(),
     eventLocation: z.string().trim().min(2, "Event location must be at least 2 characters long").max(255).optional(),
     officerIds: z.array(z.uuid()).refine((ids) => new Set(ids).size === ids.length, "Officer IDs must be unique.").optional(),
 });

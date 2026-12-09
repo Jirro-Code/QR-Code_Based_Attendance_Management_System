@@ -51,7 +51,10 @@ const bulkStudentIdsSchema = z.object({
         .refine((ids) => new Set(ids).size === ids.length, "Student IDs must be unique."),
 });
 
-router.patch("/update-password/:email", validateParams(z.object({ email: z.string().email("Invalid email address") })), validateBody(z.object({ password: z.string().min(6, "Password must be at least 6 characters long") })), resetPassword);
+router.patch("/update-password/:email", validateParams(z.object({ email: z.string().email("Invalid email address") })), validateBody(z.object({
+    password: z.string().min(6, "Password must be at least 6 characters long"),
+    role: z.enum(["user", "admin", "officer"]),
+})), resetPassword);
 
 router.use(authToken);
 router.get("/me", getSelf);
