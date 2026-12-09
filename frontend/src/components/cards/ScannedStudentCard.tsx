@@ -1,6 +1,8 @@
 import { useState } from "react";
-import { useCreate } from "../../hooks/useCreate.ts";
 import { type User } from "../../services/users.ts";
+import { markStudentPresent } from "../../services/attendance.ts";
+import { markOfficerAttendance } from "../../services/officers.ts";
+import { ApiError } from "../../services/error.ts";
 
 
 type ScannedStudentCardProps = {
@@ -9,12 +11,12 @@ type ScannedStudentCardProps = {
     eventId: string;
     setNotificationMessage: React.Dispatch<React.SetStateAction<{ title: string; message: string}>>;
     setShowNotification: React.Dispatch<React.SetStateAction<boolean>>;
-    setError: React.Dispatch<React.SetStateAction<string>>;
     onClose: () => void;
+    mode?: "admin" | "officer";
+    onAttendanceMarked?: () => void;
 };
 
-export const ScannedStudentCard = ({ student, profilePicture, setNotificationMessage, setShowNotification, eventId, onClose, setError }: ScannedStudentCardProps) => {
-    const { useMarkAttendance } = useCreate();
+export const ScannedStudentCard = ({ student, profilePicture, setNotificationMessage, setShowNotification, eventId, onClose, mode = "admin", onAttendanceMarked }: ScannedStudentCardProps) => {
     const [isLate, setIsLate] = useState<boolean>(false);
     const [ loading, setLoading ] = useState<boolean>(false);
     
@@ -24,37 +26,18 @@ export const ScannedStudentCard = ({ student, profilePicture, setNotificationMes
         setLoading(true);
         try {
             if (!student?.id || !eventId) return;
-            const result = await useMarkAttendance( { uuid: student.id, eventId, isLate, setError } );
-            
-            if (result.result?.includes("invalid_data")) {
-                const errorMessage = result.result.split("|")[1] || "Invalid attendance data.";
-                setNotificationMessage({ title: "Error", message: errorMessage });
-                setShowNotification(true);
-                onClose();
-                return;
-            }
-            if (result.result?.includes("not_found")) {
-                const errorMessage = result.result.split("|")[1] || "Event or student not found.";
-                setNotificationMessage({ title: "Error", message: errorMessage });
-                setShowNotification(true);
-                onClose();
-                return;
-            }        
-            if (result.result === "already_marked") {
-                setNotificationMessage({ title: "Attendance Already Marked", message: "This student has already been marked present for this event." });
-                setShowNotification(true);
-                onClose();
-                return;
-            }        
-            if (result) {
-                setNotificationMessage({ title: "Attendance Marked", message: "The student has been successfully marked present for this event." });
-                setShowNotification(true);
-                onClose();
-                return;
-            }
+            if (mode === "officer") await markOfficerAttendance(eventId, student.id, isLate);
+            else await markStudentPresent(student.id, eventId, isLate);
+            onAttendanceMarked?.();
+            setNotificationMessage({ title: "Attendance Marked", message: "The student has been successfully marked present for this event." });
+            setShowNotification(true);
+            onClose();
         } 
         catch (error) {
-            setNotificationMessage({ title: "Error", message: `${error instanceof Error ? error.message : "An unknown error occurred"}` });
+            setNotificationMessage({
+                title: error instanceof ApiError && error.status === 409 ? "Attendance Already Marked" : "Error",
+                message: error instanceof Error ? error.message : "An unknown error occurred",
+            });
             setShowNotification(true);
             onClose();
             return;

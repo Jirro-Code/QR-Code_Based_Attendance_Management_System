@@ -6,6 +6,7 @@ let redirectingAfterUnauthorized = false;
 
 const unauthorizedLogoutExemptPaths = [
     "/auth/login",
+    "/auth/officer/login",
     "/auth/logout",
     "/auth/forgotPassword",
     "/auth/verifyOtp",
@@ -28,6 +29,8 @@ const handleUnauthorized = () => {
         || window.location.pathname.startsWith("/student-applications") || window.location.pathname.startsWith("/admin-applications")
         || window.location.pathname === "/scanner"
         ? "/admin-login"
+        : window.location.pathname.startsWith("/officer") || window.location.pathname.startsWith("/manage-officers")
+            ? "/officer-login"
         : "/student-login";
     
     void fetch(`${API_BASE_URL}/auth/logout`, {
@@ -51,7 +54,7 @@ export const apiFetch = async (path: string, init: RequestInit = {}) => {
         if (response.status === 401 && !shouldSkipUnauthorizedLogout(path)) {
             handleUnauthorized();
         }
-        let message = "";
+        let message: string;
         const contentType = response.headers.get("content-type") ?? "";
         
         if (contentType.includes("application/json")) {

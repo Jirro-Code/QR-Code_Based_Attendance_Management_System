@@ -7,6 +7,7 @@ import {
     getEventLocations,
     getEventMonths,
     getEventsForMonth,
+    searchActiveEvents as searchActiveEventsRequest,
     updateEvent,
     type CreateEventData,
     type Event,
@@ -32,6 +33,7 @@ export const useEventManagement = () => {
     const [action, setAction] = useState<EventAction>(null);
     const [isLoadingMonths, setIsLoadingMonths] = useState(false);
     const [isLoadingEvents, setIsLoadingEvents] = useState(false);
+    const [isSearchingEvents, setIsSearchingEvents] = useState(false);
     const [isLoadingLocations, setIsLoadingLocations] = useState(false);
 
     const request = useCallback(async <T,>(operation: () => Promise<T>, fallback: string): Promise<T> => {
@@ -67,6 +69,16 @@ export const useEventManagement = () => {
             return response.events;
         } finally {
             setIsLoadingEvents(false);
+        }
+    }, [request]);
+
+    const searchEvents = useCallback(async (query: string): Promise<Event[]> => {
+        setIsSearchingEvents(true);
+        try {
+            const response = await request(() => searchActiveEventsRequest(query), "Failed to search active events.");
+            return response.events;
+        } finally {
+            setIsSearchingEvents(false);
         }
     }, [request]);
 
@@ -150,9 +162,11 @@ export const useEventManagement = () => {
         action,
         isLoadingMonths,
         isLoadingEvents,
+        isSearchingEvents,
         isLoadingLocations,
         loadMonths,
         loadMonth,
+        searchEvents,
         loadLocations,
         create,
         update,

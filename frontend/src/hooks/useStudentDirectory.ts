@@ -1,6 +1,16 @@
-import { useCallback, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { ApiError } from "../services/error";
-import { getStudentGroups, getStudentsByGroup, type StudentGroup, type User } from "../services/users";
+import {
+    archiveStudents,
+    getStudentGroups,
+    getStudentsByGroup,
+    restoreStudents,
+    searchStudents as searchStudentsRequest,
+    type StudentGroup,
+    type User,
+} from "../services/users";
+
+type StudentAction = "archive" | "restore" | null;
 
 export const useStudentDirectory = (archived: boolean) => {
     const [strands, setStrands] = useState<StudentGroup[]>([]);
@@ -9,7 +19,14 @@ export const useStudentDirectory = (archived: boolean) => {
     const [selectedStrand, setSelectedStrand] = useState<string | null>(null);
     const [selectedSection, setSelectedSection] = useState<string | null>(null);
     const [isLoading, setIsLoading] = useState(false);
+    const [isSearching, setIsSearching] = useState(false);
+    const [searchResults, setSearchResults] = useState<User[]>([]);
+    const [selectedStudentIds, setSelectedStudentIds] = useState<string[]>([]);
+    const [groupStudentIds, setGroupStudentIds] = useState<Record<string, string[]>>({});
+    const [action, setAction] = useState<StudentAction>(null);
     const [error, setError] = useState("");
+    const actionInFlight = useRef(false);
+    const searchSequence = useRef(0);
 
     const request = useCallback(async <T,>(load: () => Promise<T>, fallback: string): Promise<T> => {
         setError("");
@@ -58,6 +75,71 @@ export const useStudentDirectory = (archived: boolean) => {
         }
     }, [archived, request]);
 
+    const search = useCallback(async (query: string) => {
+        const sequence = ++searchSequence.current;
+        setIsSearching(true);
+        try {
+            const response = await request(() => searchStudentsRequest(query, archived), "Unable to search student records.");
+            if (sequence === searchSequence.current) setSearchResults(response.users);
+            return response.users;
+        } finally {
+            if (sequence === searchSequence.current) setIsSearching(false);
+        }
+    }, [archived, request]);
+
+    const setGroupSelected = useCallback(async (strand: string, section: string | undefined, selected: boolean) => {
+        const response = await request(
+            () => getStudentsByGroup(archived, strand, section),
+            "Unable to load students for this selection.",
+        );
+        const ids = response.users.map((student) => student.id);
+        const key = `${strand}\u0000${section ?? ""}`;
+        setGroupStudentIds((current) => ({ ...current, [key]: ids }));
+        const groupIds = new Set(ids);
+        setSelectedStudentIds((current) => selected
+            ? [...new Set([...current, ...ids])]
+            : current.filter((id) => !groupIds.has(id)));
+        return ids;
+    }, [archived, request]);
+
+    const isGroupSelected = useCallback((strand: string, section?: string) => {
+        const ids = groupStudentIds[`${strand}\u0000${section ?? ""}`];
+        return Boolean(ids?.length && ids.every((id) => selectedStudentIds.includes(id)));
+    }, [groupStudentIds, selectedStudentIds]);
+
+    const toggleStudentSelection = useCallback((id: string) => {
+        setSelectedStudentIds((current) => current.includes(id)
+            ? current.filter((studentId) => studentId !== id)
+            : [...current, id]);
+    }, []);
+
+    const setStudentsSelected = useCallback((ids: string[], selected: boolean) => {
+        const groupIds = new Set(ids);
+        setSelectedStudentIds((current) => selected
+            ? [...new Set([...current, ...ids])]
+            : current.filter((id) => !groupIds.has(id)));
+    }, []);
+
+    const clearSelection = useCallback(() => setSelectedStudentIds([]), []);
+
+    const updateSelectedStudents = useCallback(async (ids: string[], shouldArchive: boolean) => {
+        if (actionInFlight.current) throw new Error("A student archive request is already in progress.");
+        actionInFlight.current = true;
+        setAction(shouldArchive ? "archive" : "restore");
+        try {
+            const result = await request(
+                () => shouldArchive ? archiveStudents(ids) : restoreStudents(ids),
+                shouldArchive ? "Unable to archive selected students." : "Unable to restore selected students.",
+            );
+            setSelectedStudentIds([]);
+            setGroupStudentIds({});
+            return result;
+        } finally {
+            actionInFlight.current = false;
+            setAction(null);
+        }
+    }, [request]);
+
     const selectStrand = useCallback(async (strand: string) => {
         setSelectedStrand(strand);
         setSelectedSection(null);
@@ -86,9 +168,21 @@ export const useStudentDirectory = (archived: boolean) => {
     }, []);
 
     const refresh = useCallback(async () => {
-        await loadStrands();
-        if (selectedStrand) await loadSections(selectedStrand);
-        if (selectedStrand && selectedSection) await loadStudents(selectedStrand, selectedSection);
+        const nextStrands = await loadStrands();
+        if (selectedStrand && nextStrands.some((group) => group.name === selectedStrand)) {
+            const nextSections = await loadSections(selectedStrand);
+            if (selectedSection && nextSections.some((group) => group.name === selectedSection)) {
+                await loadStudents(selectedStrand, selectedSection);
+            } else if (selectedSection) {
+                setSelectedSection(null);
+                setStudents([]);
+            }
+        } else if (selectedStrand) {
+            setSelectedStrand(null);
+            setSelectedSection(null);
+            setSections([]);
+            setStudents([]);
+        }
     }, [loadSections, loadStrands, loadStudents, selectedSection, selectedStrand]);
 
     return {
@@ -98,13 +192,24 @@ export const useStudentDirectory = (archived: boolean) => {
         selectedStrand,
         selectedSection,
         isLoading,
+        isSearching,
+        searchResults,
+        selectedStudentIds,
+        action,
         error,
         loadStrands,
+        search,
         selectStrand,
         selectSection,
         backToStrands,
         backToSections,
         refresh,
+        setGroupSelected,
+        isGroupSelected,
+        toggleStudentSelection,
+        setStudentsSelected,
+        clearSelection,
+        updateSelectedStudents,
         setError,
     };
 };

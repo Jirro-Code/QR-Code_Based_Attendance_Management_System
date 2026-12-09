@@ -13,6 +13,7 @@ export interface Event {
     isArchived: boolean;
     createdAt: string;
     updatedAt: string;
+    officerIds?: string[];
 }
 export interface CreateEventData {
     eventName: string;
@@ -21,8 +22,10 @@ export interface CreateEventData {
     eventStartTime: string;
     eventEndTime: string;
     eventLocation: string;
+    officerIds?: string[];
 }
 
+export type UpdateEventData = Partial<Event> & { officerIds?: string[] };
 export interface EventMonth {
     year: number;
     month: number;
@@ -77,6 +80,22 @@ export const getArchivedEventsForMonth = async (year: number, month: number) => 
     return response.json() as Promise<{ events: Event[] }>;
 }
 
+export const searchArchivedEvents = async (query: string) => {
+    const response = await apiFetch(`/events/archived/search?search=${encodeURIComponent(query)}`, {
+        method: "GET",
+        credentials: "include",
+    });
+    return response.json() as Promise<{ events: Event[] }>;
+}
+
+export const searchActiveEvents = async (query: string) => {
+    const response = await apiFetch(`/events/active/search?search=${encodeURIComponent(query)}`, {
+        method: "GET",
+        credentials: "include",
+    });
+    return response.json() as Promise<{ events: Event[] }>;
+}
+
 export const getEventLocations = async () => {
     const response = await apiFetch("/events/locations");
     return response.json() as Promise<{ locations: EventLocation[] }>;
@@ -95,6 +114,14 @@ export const archiveEvents = async (ids: string[]) => {
     return response.json() as Promise<{ message: string; archivedCount: number }>;
 }
 
+export const unarchiveEvents = async (ids: string[]) => {
+    const response = await apiFetch("/events/unarchive-bulk", {
+        method: "PATCH",
+        body: JSON.stringify({ ids }),
+    });
+    return response.json() as Promise<{ message: string; restoredCount: number }>;
+}
+
 export const getEventById = async (eventId: string) => {
     const response = await apiFetch(`/events/eventId/${eventId}`, {
         method: "GET",
@@ -111,7 +138,7 @@ export const searchEvents = async (query: string) => {
     return response.json();
 }
 
-export const updateEvent = async (id: string, eventData: Partial<Event>) => {
+export const updateEvent = async (id: string, eventData: UpdateEventData) => {
     const response = await apiFetch(`/events/update/${id}`, {
         method: "PUT",
         body: JSON.stringify(eventData),

@@ -17,14 +17,16 @@ export const Header = ({ title, path }: HeaderProps) => {
     return(
         <>
             <Navbar dashPath={dashPath} profilePath={profilePath} />
-            
-            <button
-                onClick={() => navigate(dashPath)}
-                aria-label={`Back from ${title} to ${isAdmin ? "admin" : "student"} dashboard`}
-                className="mb-5 inline-flex items-center gap-2 text-sm font-medium text-slate-600 hover:text-slate-950"
-            >
-                <ArrowLeft size={17} /> {isAdmin ? "Admin" : "Student"} dashboard
-            </button>
+            <header className="mx-auto max-w-7xl px-4 pt-5 sm:px-6">
+                <button
+                    onClick={() => navigate(dashPath)}
+                    aria-label={`Back from ${title} to ${isAdmin ? "admin" : "student"} dashboard`}
+                    className="inline-flex items-center gap-2 text-sm font-medium text-slate-600 hover:text-slate-950"
+                >
+                    <ArrowLeft size={17} /> {isAdmin ? "Admin" : "Student"} dashboard
+                </button>
+                <h1 className="mt-4 text-3xl font-bold tracking-tight text-slate-950">{title}</h1>
+            </header>
         </>
     )
 }

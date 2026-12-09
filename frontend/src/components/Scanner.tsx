@@ -4,18 +4,20 @@ import { ScannedStudentCard } from "./cards/ScannedStudentCard.tsx";
 import { NotificationCard } from "./cards/NotificationCard.tsx";
 import { RefreshCw, X } from "lucide-react";
 import { type User } from "../services/users.ts";
-import { getProfilePictureById } from "../services/users.ts";
+import { getProfilePictureById, getUserById } from "../services/users.ts";
 import { ApiError } from "../services/error.ts";
-import { useView } from "../hooks/useView.ts";
+import { checkOfficerAttendance, getOfficerStudent } from "../services/officers.ts";
+import { checkAttendance } from "../services/attendance.ts";
 
 type ScannerProps = {
     onClose: () => void;
     eventId: string;
     cameras: CameraDevice[];
+    mode?: "admin" | "officer";
+    onAttendanceMarked?: () => void;
 }
 
-export const Scanner = ({ onClose, eventId, cameras }: ScannerProps) => {
-    const { useViewUser, useCheckAttendance } = useView();
+export const Scanner = ({ onClose, eventId, cameras, mode = "admin", onAttendanceMarked }: ScannerProps) => {
     const [error, setError] = useState<string>("");
     const [student, setStudent] = useState<Partial<User | null>>();
     const [profilePicture, setProfilePicture] = useState<string | null>(null);
@@ -73,7 +75,9 @@ export const Scanner = ({ onClose, eventId, cameras }: ScannerProps) => {
                         
                         const fetchStudentData = async () => {
                             try {
-                                const studentData = await useViewUser(uuid.trim(), setError);
+                                const studentData = mode === "officer"
+                                    ? (await getOfficerStudent(uuid.trim(), eventId)).student as User
+                                    : (await getUserById(uuid.trim())).user as User;
                                 
                                 if (studentData.isArchived) {
                                     setNotificationMessage({ title: "Error", message: "This student is archived and cannot be marked present." });
@@ -82,7 +86,9 @@ export const Scanner = ({ onClose, eventId, cameras }: ScannerProps) => {
                                     return;
                                 }
                                 
-                                const checkAttendanceResult = await useCheckAttendance(eventId, uuid.trim(), setError);
+                                const checkAttendanceResult = mode === "officer"
+                                    ? await checkOfficerAttendance(eventId, uuid.trim())
+                                    : await checkAttendance(eventId, uuid.trim());
                                 
                                 if (!checkAttendanceResult) {
                                     setNotificationMessage({ title: "Error", message: "Unable to check attendance for this student." });
@@ -103,8 +109,12 @@ export const Scanner = ({ onClose, eventId, cameras }: ScannerProps) => {
                                 }
                                 
                                 try {
-                                    const profilePictureData = await getProfilePictureById(uuid.trim());
-                                    setProfilePicture(profilePictureData.url as string);
+                                    if (mode === "officer") {
+                                        setProfilePicture(studentData.profilePictureUrl ?? null);
+                                    } else {
+                                        const profilePictureData = await getProfilePictureById(uuid.trim());
+                                        setProfilePicture(profilePictureData.url as string);
+                                    }
                                 }
                                 catch (profilePictureError) {
                                     if (!(profilePictureError instanceof ApiError) || profilePictureError.status !== 404) {
@@ -162,7 +172,7 @@ export const Scanner = ({ onClose, eventId, cameras }: ScannerProps) => {
                 isScanning = false;
             }
         };
-    }, [orderedCameras, eventId, restartScanner]);
+    }, [orderedCameras, eventId, restartScanner, mode]);
     
     return (
         <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 p-4">
@@ -194,7 +204,7 @@ export const Scanner = ({ onClose, eventId, cameras }: ScannerProps) => {
                 </div>
             </div>
             
-            {showIsDetected && <ScannedStudentCard student={student!} profilePicture={profilePicture || null} setNotificationMessage={setNotificationMessage} setShowNotification={setShowNotification} eventId={eventId} setError={setError} onClose={onCloseScannedStudentCard}/> }
+            {showIsDetected && <ScannedStudentCard student={student!} profilePicture={profilePicture || null} setNotificationMessage={setNotificationMessage} setShowNotification={setShowNotification} eventId={eventId} onClose={onCloseScannedStudentCard} mode={mode} onAttendanceMarked={onAttendanceMarked} /> }
             {showNotification && <NotificationCard title={notificationMessage.title} message={notificationMessage.message} onClose={() => setShowNotification(false)} />}
         </div>
     );

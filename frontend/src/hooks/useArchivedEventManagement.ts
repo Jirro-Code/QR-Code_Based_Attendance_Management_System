@@ -1,11 +1,15 @@
 import { useCallback, useState } from "react";
 import { ApiError } from "../services/error";
-import { getArchivedEventMonths, getArchivedEventsForMonth, type Event, type EventMonth } from "../services/events";
+import { getArchivedEventMonths, getArchivedEventsForMonth, searchArchivedEvents as searchArchivedEventsRequest, unarchiveEvents, type Event, type EventMonth } from "../services/events";
+
+type ArchivedEventAction = "restore" | null;
 
 export const useArchivedEventManagement = () => {
     const [error, setError] = useState("");
+    const [action, setAction] = useState<ArchivedEventAction>(null);
     const [isLoadingMonths, setIsLoadingMonths] = useState(false);
     const [isLoadingEvents, setIsLoadingEvents] = useState(false);
+    const [isSearchingEvents, setIsSearchingEvents] = useState(false);
 
     const request = useCallback(async <T,>(load: () => Promise<T>, fallback: string) => {
         setError("");
@@ -41,5 +45,24 @@ export const useArchivedEventManagement = () => {
         }
     }, [request]);
 
-    return { error, isLoadingMonths, isLoadingEvents, loadMonths, loadMonth, clearError: () => setError("") };
+    const searchEvents = useCallback(async (query: string): Promise<Event[]> => {
+        setIsSearchingEvents(true);
+        try {
+            const response = await request(() => searchArchivedEventsRequest(query), "Failed to search archived events.");
+            return response.events;
+        } finally {
+            setIsSearchingEvents(false);
+        }
+    }, [request]);
+
+    const restoreSelected = useCallback(async (ids: string[]) => {
+        setAction("restore");
+        try {
+            return await request(() => unarchiveEvents(ids), "Failed to restore selected events.");
+        } finally {
+            setAction(null);
+        }
+    }, [request]);
+
+    return { error, action, isLoadingMonths, isLoadingEvents, isSearchingEvents, loadMonths, loadMonth, searchEvents, restoreSelected, clearError: () => setError("") };
 };

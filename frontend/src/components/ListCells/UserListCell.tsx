@@ -8,11 +8,25 @@ type ListCellProps = {
     onRestore?: () => void;
     onLoadView: () => void;
     onEdit?: () => void;
+    selected?: boolean;
+    onToggleSelection?: () => void;
 };
 
-export const UserListCell = ({ user, number, onArchive, onRestore, onLoadView, onEdit }: ListCellProps) => {
+export const UserListCell = ({ user, number, onArchive, onRestore, onLoadView, onEdit, selected = false, onToggleSelection }: ListCellProps) => {
     return (
-        <tr onClick={onLoadView} className={`cursor-pointer align-middle transition-colors hover:bg-slate-100 ${number % 2 === 0 ? "bg-white" : "bg-slate-50/60"}`}>
+        <tr onClick={onLoadView} className={`cursor-pointer align-middle transition-colors hover:bg-slate-100 ${selected ? "bg-slate-100" : number % 2 === 0 ? "bg-white" : "bg-slate-50/60"}`}>
+            {onToggleSelection && (
+                <td className="px-4 py-4">
+                    <input
+                        type="checkbox"
+                        aria-label={`Select ${user.username ?? "student"}`}
+                        checked={selected}
+                        onClick={(event) => event.stopPropagation()}
+                        onChange={onToggleSelection}
+                        className="h-4 w-4 rounded border-slate-300 accent-slate-900"
+                    />
+                </td>
+            )}
             <td className="px-4 py-4 text-slate-500">{number}</td>
             <td className="px-4 py-4">
                 <p className="font-semibold text-slate-900">{user.username ?? "—"}</p>

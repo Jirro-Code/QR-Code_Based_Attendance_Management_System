@@ -1,3 +1,4 @@
+import { useCallback } from "react";
 import { logout } from "../services/auth.ts";
 import { getAllEvents, getEventById, searchEvents, type Event } from "../services/events.ts";
 import { getProfilePictureById, getUserById, getUsersByRole, searchUsers, type User } from "../services/users.ts";
@@ -377,7 +378,7 @@ export const useView = () => {
         }
     }
     
-    const useViewAllEventsWithAttendanceRecords = async (setEventArray: (events: Event[]) => void, setError: React.Dispatch<React.SetStateAction<string>>) => {
+    const useViewAllEventsWithAttendanceRecords = useCallback(async (setEventArray: (events: Event[]) => void, setError: React.Dispatch<React.SetStateAction<string>>) => {
         try {
             const data = await getAllEventWithAttendance();
             setEventArray(data.events as Event[]);
@@ -408,9 +409,9 @@ export const useView = () => {
             console.error("Error fetching events:", e);
             throw e;
         }
-    }
+    }, []);
 
-    const useViewAllEventsWithArchivedAttendanceRecords = async (setEventArray: (events: Event[]) => void, setError: React.Dispatch<React.SetStateAction<string>>) => {
+    const useViewAllEventsWithArchivedAttendanceRecords = useCallback(async (setEventArray: (events: Event[]) => void, setError: React.Dispatch<React.SetStateAction<string>>) => {
         try {
             const data = await getAllArchivedEventWithAttendance();
             setEventArray(data.events as Event[]);
@@ -441,7 +442,7 @@ export const useView = () => {
             console.error("Error fetching events:", e);
             throw e;
         }
-    }
+    }, []);
     
     return { useViewUser, useViewProfilePicture, useViewAllUsers, useSearchUsers, useCheckAttendance, useViewAttendanceByStudentId, useViewAllEventsWithArchivedAttendanceRecords, useViewAllEvents, useViewEventById, useSearchEvents, useViewAttendanceByEventId, useViewEventWithAttendanceByStrandAndSection, useViewAllEventsWithAttendanceRecords };
 }

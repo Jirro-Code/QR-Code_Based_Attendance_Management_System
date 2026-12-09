@@ -7,6 +7,7 @@ import type { CreateEventData, EventLocation } from "../../services/events";
 import { getManilaDate, getManilaTime, getMinimumEventEndTime, isFutureManilaSchedule, isValidEventDuration } from "../../utils/eventSchedule";
 import { Navbar } from "../../components/Navbar";
 import { ArrowLeft } from "lucide-react";
+import { OfficerAssignmentPicker } from "../../components/OfficerAssignmentPicker";
 
 const initialForm: CreateEventData = {
     eventName: "",
@@ -15,6 +16,7 @@ const initialForm: CreateEventData = {
     eventStartTime: "",
     eventEndTime: "",
     eventLocation: "Penthouse",
+    officerIds: [],
 };
 
 export const CreateEvent = () => {
@@ -26,6 +28,7 @@ export const CreateEvent = () => {
     const [locations, setLocations] = useState<EventLocation[]>([]);
     const [selectedLocation, setSelectedLocation] = useState("Penthouse");
     const [customLocation, setCustomLocation] = useState("");
+    const [officerIds, setOfficerIds] = useState<string[]>([]);
     const [showNotification, setShowNotification] = useState(false);
     const [notificationMessage, setNotificationMessage] = useState({ title: "", message: "" });
     const {
@@ -89,6 +92,7 @@ export const CreateEvent = () => {
                 ...eventData,
                 eventName: eventData.eventName.trim(),
                 eventLocation: eventData.eventLocation.trim(),
+                officerIds,
             });
             setNotificationMessage({
                 title: "Event created successfully",
@@ -98,6 +102,7 @@ export const CreateEvent = () => {
             setEventData(initialForm);
             setSelectedLocation("Penthouse");
             setCustomLocation("");
+            setOfficerIds([]);
             const refreshedLocations = await loadLocations();
             setLocations(refreshedLocations);
         } catch {
@@ -156,6 +161,7 @@ export const CreateEvent = () => {
                         </div>
                     </div>
                     <Input label="Event Description" type="textarea" id="eventDescription" placeholder="Event description (optional)" name="eventDescription" value={eventData.eventDescription} onChange={handleChange} isRequired={false} className={descriptionClassName} />
+                    <OfficerAssignmentPicker selectedIds={officerIds} onChange={setOfficerIds} />
                     <div className="flex justify-end pt-2">
                         <button type="submit" disabled={isSubmitting} className="w-full rounded-lg bg-blue-900 px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-blue-800 disabled:cursor-not-allowed disabled:bg-slate-400 sm:w-auto">
                             {isSubmitting ? "Creating..." : "Create Event"}

@@ -2,6 +2,7 @@ import { useState } from "react";
 import { ArrowLeft, ExternalLink, RefreshCw, Trash2 } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { Navbar } from "../../components/Navbar";
+import { ManagementTable } from "../../components/tables/ManagementTable";
 import { SearchBar } from "../../components/SearchBar";
 import { ApplicationApprovalCard } from "../../components/cards/ApplicationCards/ApplicationApprovalCard";
 import { ApplicationRejectionCard } from "../../components/cards/ApplicationCards/ApplicationRejectionCard";
@@ -130,53 +131,49 @@ const ApplicationsPage = ({ type }: { type: ApplicationType }) => {
                 {error && !pendingDecision && <p role="alert" className="mt-5 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">{error}</p>}
                 {notice && <p role="status" className={`mt-5 rounded-lg border px-4 py-3 text-sm ${notice.kind === "warning" ? "border-amber-200 bg-amber-50 text-amber-800" : "border-emerald-200 bg-emerald-50 text-emerald-800"}`}>{notice.message}</p>}
 
-                <section className="mt-6 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
+                <section className="mt-6">
                     {loading ? (
-                        <p className="p-8 text-center text-sm text-slate-500">Loading applications...</p>
+                        <p className="rounded-xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-500">Loading applications...</p>
                     ) : applications.length === 0 ? (
-                        <p className="p-8 text-center text-sm text-slate-500">No applications match this search.</p>
+                        <p className="rounded-xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-500">No applications match this search.</p>
                     ) : (
-                        <div className="overflow-x-auto">
-                            <table className="w-full min-w-190 text-left text-sm">
-                                <thead className="bg-slate-50 text-xs uppercase tracking-wide text-slate-500">
-                                    <tr>
-                                        <th className="px-5 py-3">Applicant</th>
-                                        {type === "admin" && <th className="px-5 py-3">Username</th>}
-                                        {type === "student" && <th className="px-5 py-3">Student ID</th>}
-                                        <th className="px-5 py-3">Submitted</th>
-                                        <th className="px-5 py-3">Status</th>
-                                        <th className="px-5 py-3">Actions</th>
-                                    </tr>
-                                </thead>
-                                <tbody className="divide-y divide-slate-100">
-                                    {applications.map((application) => (
-                                        <tr key={application.id} className="align-middle">
-                                            <td className="px-5 py-4">
-                                                <p className="font-semibold text-slate-900">{application.completeName}</p>
-                                                <p className="mt-1 text-slate-500">{application.email}</p>
-                                            </td>
-                                            {type === "admin" && <td className="px-5 py-4 text-slate-700">{application.username}</td>}
-                                            {type === "student" && <td className="px-5 py-4 text-slate-700">{application.studentId}</td>}
-                                            <td className="px-5 py-4 text-slate-600">{formatDateTime(application.submittedAt)}</td>
-                                            <td className="px-5 py-4"><span className={`rounded-full px-2.5 py-1 text-xs font-semibold capitalize ${statusClass[application.status]}`}>{application.status}</span></td>
-                                            <td className="px-5 py-4">
-                                                <div className="flex flex-wrap gap-2">
-                                                    <button onClick={() => void openDetails(application)} className="rounded-md border border-slate-300 px-2.5 py-1.5 font-medium text-slate-700 hover:bg-slate-50">Details</button>
-                                                    {application.status === "pending" && <>
-                                                        <button disabled={busyId !== null} onClick={() => void runAction(application, "approve")} className="rounded-md bg-emerald-700 px-2.5 py-1.5 font-medium text-white hover:bg-emerald-800 disabled:opacity-50">Approve</button>
-                                                        <button disabled={busyId !== null} onClick={() => void runAction(application, "reject")} className="rounded-md bg-red-700 px-2.5 py-1.5 font-medium text-white hover:bg-red-800 disabled:opacity-50">Reject</button>
-                                                    </>}
-                                                    {application.status === "rejected" && <>
-                                                        {application.rejectionEmailStatus !== "sent" && <button title="Retry rejection email" disabled={busyId !== null} onClick={() => void runAction(application, "retry")} className="rounded-md border border-slate-300 p-1.5 text-slate-700 hover:bg-slate-50 disabled:opacity-50"><RefreshCw size={16} /></button>}
-                                                        <button title="Delete rejected application" disabled={busyId !== null} onClick={() => void runAction(application, "delete")} className="rounded-md border border-red-200 p-1.5 text-red-700 hover:bg-red-50 disabled:opacity-50"><Trash2 size={16} /></button>
-                                                    </>}
-                                                </div>
-                                            </td>
-                                        </tr>
-                                    ))}
-                                </tbody>
-                            </table>
-                        </div>
+                        <ManagementTable
+                            minWidth="min-w-[760px]"
+                            headers={<tr>
+                                <th className="px-5 py-3">Applicant</th>
+                                {type === "admin" && <th className="px-5 py-3">Username</th>}
+                                {type === "student" && <th className="px-5 py-3">Student ID</th>}
+                                <th className="px-5 py-3">Submitted</th>
+                                <th className="px-5 py-3">Status</th>
+                                <th className="px-5 py-3">Actions</th>
+                            </tr>}
+                        >
+                            {applications.map((application) => (
+                                <tr key={application.id} className="align-middle">
+                                    <td className="px-5 py-4">
+                                        <p className="font-semibold text-slate-900">{application.completeName}</p>
+                                        <p className="mt-1 text-slate-500">{application.email}</p>
+                                    </td>
+                                    {type === "admin" && <td className="px-5 py-4 text-slate-700">{application.username}</td>}
+                                    {type === "student" && <td className="px-5 py-4 text-slate-700">{application.studentId}</td>}
+                                    <td className="px-5 py-4 text-slate-600">{formatDateTime(application.submittedAt)}</td>
+                                    <td className="px-5 py-4"><span className={`rounded-full px-2.5 py-1 text-xs font-semibold capitalize ${statusClass[application.status]}`}>{application.status}</span></td>
+                                    <td className="px-5 py-4">
+                                        <div className="flex flex-wrap gap-2">
+                                            <button onClick={() => void openDetails(application)} className="rounded-md border border-slate-300 px-2.5 py-1.5 font-medium text-slate-700 hover:bg-slate-50">Details</button>
+                                            {application.status === "pending" && <>
+                                                <button disabled={busyId !== null} onClick={() => void runAction(application, "approve")} className="rounded-md bg-emerald-700 px-2.5 py-1.5 font-medium text-white hover:bg-emerald-800 disabled:opacity-50">Approve</button>
+                                                <button disabled={busyId !== null} onClick={() => void runAction(application, "reject")} className="rounded-md bg-red-700 px-2.5 py-1.5 font-medium text-white hover:bg-red-800 disabled:opacity-50">Reject</button>
+                                            </>}
+                                            {application.status === "rejected" && <>
+                                                {application.rejectionEmailStatus !== "sent" && <button title="Retry rejection email" disabled={busyId !== null} onClick={() => void runAction(application, "retry")} className="rounded-md border border-slate-300 p-1.5 text-slate-700 hover:bg-slate-50 disabled:opacity-50"><RefreshCw size={16} /></button>}
+                                                <button title="Delete rejected application" disabled={busyId !== null} onClick={() => void runAction(application, "delete")} className="rounded-md border border-red-200 p-1.5 text-red-700 hover:bg-red-50 disabled:opacity-50"><Trash2 size={16} /></button>
+                                            </>}
+                                        </div>
+                                    </td>
+                                </tr>
+                            ))}
+                        </ManagementTable>
                     )}
                 </section>
             </main>

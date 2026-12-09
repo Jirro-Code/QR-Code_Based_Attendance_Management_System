@@ -1,7 +1,8 @@
 import { type Event } from "../../../services/events";
-import { useScrollFunctions } from "../../../hooks/useScrollFunctions";
 import { CancelButton } from "../../Button";
 import { Clock3, SquarePen } from "lucide-react";
+import { useEffect, useState } from "react";
+import { getEventOfficerAssignments } from "../../../services/officers";
 
 type ViewEventCardProps = {
     event: Partial<Event>;
@@ -10,8 +11,22 @@ type ViewEventCardProps = {
 };
 
 export const ViewEventCard = ({ event, onClose, onUpdate }: ViewEventCardProps) => {
-    const { useDisableScroll } = useScrollFunctions();
-    useDisableScroll();
+
+    const [assignedOfficers, setAssignedOfficers] = useState<string[]>([]);
+    const [assignmentError, setAssignmentError] = useState("");
+
+    useEffect(() => {
+        if (!event.id || !onUpdate) return;
+        let current = true;
+        getEventOfficerAssignments(event.id)
+            .then(({ assignments }) => {
+                if (current) setAssignedOfficers(assignments.map(({ fullName, employeeId }) => `${fullName} (${employeeId})`));
+            })
+            .catch((cause: unknown) => {
+                if (current) setAssignmentError(cause instanceof Error ? cause.message : "Unable to load assigned officers.");
+            });
+        return () => { current = false; };
+    }, [event.id, onUpdate]);
     
     const formatDate = (dateString: string) => {
         const [year, month, day] = dateString.split("-").map(Number);
@@ -66,6 +81,16 @@ export const ViewEventCard = ({ event, onClose, onUpdate }: ViewEventCardProps) 
                         <span className="text-gray-700">{event.eventLocation}</span>
                     </div>
                 </div>
+                {onUpdate && (
+                    <div className="border-b border-gray-100 pb-3">
+                        <p className="mb-1 font-medium text-gray-900">Assigned attendance officers</p>
+                        {assignmentError
+                            ? <p role="alert" className="text-sm text-red-700">{assignmentError}</p>
+                            : assignedOfficers.length
+                                ? <ul className="list-inside list-disc text-sm text-gray-700">{assignedOfficers.map((officer) => <li key={officer}>{officer}</li>)}</ul>
+                                : <p className="text-sm text-gray-500">No officers assigned.</p>}
+                    </div>
+                )}
                 
                 {onUpdate && (
                     <>

@@ -4,6 +4,8 @@ import { Input } from "../../Input/Input";
 import type { Event, EventLocation } from "../../../services/events";
 import { CancelButton } from "../../Button";
 import { getManilaDate, getManilaTime, getMinimumEventEndTime, isEventOngoing, isFutureManilaSchedule, isValidEventDuration } from "../../../utils/eventSchedule";
+import { OfficerAssignmentPicker } from "../../OfficerAssignmentPicker";
+import { getEventOfficerAssignments } from "../../../services/officers";
 
 type UpdateEventCardProps = {
     event: Partial<Event>;
@@ -20,11 +22,29 @@ export const UpdateEventCard = ({ event, isDisabled, onUpdated, setShowNotificat
     const [selectedLocation, setSelectedLocation] = useState(event.eventLocation ?? "Penthouse");
     const [customLocation, setCustomLocation] = useState("");
     const [confirmEndEarly, setConfirmEndEarly] = useState(false);
+    const [officerIds, setOfficerIds] = useState<string[]>([]);
+    const [assignmentsLoaded, setAssignmentsLoaded] = useState(false);
+    const [assignmentError, setAssignmentError] = useState("");
     const { action, error, loadLocations, update, endEarly, setErrorMessage, clearFeedback } = useEventManagement();
 
     useEffect(() => {
         void loadLocations().then(setLocations).catch(() => undefined);
     }, [loadLocations]);
+
+    useEffect(() => {
+        if (!event.id) return;
+        let current = true;
+        getEventOfficerAssignments(event.id)
+            .then(({ assignments }) => {
+                if (!current) return;
+                setOfficerIds(assignments.map(({ id }) => id));
+                setAssignmentsLoaded(true);
+            })
+            .catch((cause: unknown) => {
+                if (current) setAssignmentError(cause instanceof Error ? cause.message : "Unable to load event officer assignments.");
+            });
+        return () => { current = false; };
+    }, [event.id]);
 
     const isSubmitting = action === "update";
     const isEndingEarly = action === "end-early";
@@ -71,6 +91,10 @@ export const UpdateEventCard = ({ event, isDisabled, onUpdated, setShowNotificat
         submitEvent.preventDefault();
         clearFeedback();
         if (isSubmitting || !event.id) return;
+        if (!assignmentsLoaded) {
+            setErrorMessage(assignmentError || "Event officer assignments are still loading.");
+            return;
+        }
         if (!formData.eventName?.trim()) {
             setErrorMessage("Event name is required.");
             return;
@@ -116,6 +140,7 @@ export const UpdateEventCard = ({ event, isDisabled, onUpdated, setShowNotificat
                 id: event.id,
                 eventName: formData.eventName.trim(),
                 eventDescription: formData.eventDescription ?? "",
+                officerIds,
                 ...(canEditSchedule && scheduleChanged ? {
                     eventDate: formData.eventDate,
                     eventStartTime: formData.eventStartTime,
@@ -157,6 +182,7 @@ export const UpdateEventCard = ({ event, isDisabled, onUpdated, setShowNotificat
             </div>
             <div onClick={(clickEvent) => clickEvent.stopPropagation()} className="relative flex max-h-[90vh] w-full max-w-3xl flex-col gap-3 overflow-y-auto rounded-b-lg bg-white p-5 shadow-lg sm:p-6">
                 {error && <p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">{error}</p>}
+                {assignmentError && <p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">{assignmentError}</p>}
                 <form id="updateForm" onSubmit={(submitEvent) => void handleSubmit(submitEvent)} className="flex flex-col gap-4">
                     <div className="grid gap-4 sm:grid-cols-2">
                         <Input label="Event Name" type="text" id="eventName" placeholder="Event name" name="eventName" value={formData.eventName ?? ""} onChange={handleFormChange} />
@@ -193,10 +219,11 @@ export const UpdateEventCard = ({ event, isDisabled, onUpdated, setShowNotificat
                         )}
                     </div>
                     <Input label="Event Description" type="textarea" id="eventDescription" placeholder="Event description (optional)" name="eventDescription" value={formData.eventDescription ?? ""} onChange={handleFormChange} isRequired={false} className={descriptionClassName} />
+                    <OfficerAssignmentPicker selectedIds={officerIds} onChange={setOfficerIds} disabled={Boolean(event.isArchived)} />
                     <div className="flex justify-between gap-3 pt-2">
                         <button type="button" onClick={onClose} disabled={isBusy} className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50">Cancel</button>
-                        <button type="submit" disabled={isBusy} className="rounded-lg bg-blue-900 px-5 py-2 text-sm font-semibold text-white hover:bg-blue-800 disabled:cursor-not-allowed disabled:bg-slate-400">
-                            {isSubmitting ? "Saving..." : "Save Changes"}
+                        <button type="submit" disabled={isBusy || !assignmentsLoaded} className="rounded-lg bg-blue-900 px-5 py-2 text-sm font-semibold text-white hover:bg-blue-800 disabled:cursor-not-allowed disabled:bg-slate-400">
+                            {isSubmitting ? "Saving..." : assignmentsLoaded ? "Save Changes" : "Loading assignments..."}
                         </button>
                     </div>
                 </form>

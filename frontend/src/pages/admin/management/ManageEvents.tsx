@@ -44,9 +44,11 @@ export const ManageEvents = () => {
         action,
         isLoadingMonths,
         isLoadingEvents,
+        isSearchingEvents,
         isLoadingLocations,
         loadMonths,
         loadMonth,
+        searchEvents,
         loadLocations,
         archiveSelected,
         removeLocation,
@@ -55,6 +57,7 @@ export const ManageEvents = () => {
     const [months, setMonths] = useState<EventMonth[]>([]);
     const [selectedMonth, setSelectedMonth] = useState<{ year: number; month: number } | null>(null);
     const [monthEvents, setMonthEvents] = useState<Event[]>([]);
+    const [searchedEvents, setSearchedEvents] = useState<Event[]>([]);
     const [searchQuery, setSearchQuery] = useState("");
     const [appliedSearch, setAppliedSearch] = useState("");
     const [isOnSearch, setIsOnSearch] = useState(false);
@@ -108,22 +111,25 @@ export const ManageEvents = () => {
         void loadAttendanceRecords();
     }, [loadMonths]);
 
-    const visibleMonths = useMemo(() => {
-        if (!appliedSearch) return months;
-        const query = appliedSearch.toLocaleLowerCase();
-        return months.filter((month) => monthName(month.month, month.year).toLocaleLowerCase().includes(query));
-    }, [appliedSearch, months]);
+    useEffect(() => {
+        if (!appliedSearch) return;
+        let isCurrentSearch = true;
+        void searchEvents(appliedSearch)
+            .then((events) => {
+                if (isCurrentSearch) setSearchedEvents(events);
+            })
+            .catch(() => {
+                if (isCurrentSearch) setSearchedEvents([]);
+            });
+        return () => {
+            isCurrentSearch = false;
+        };
+    }, [appliedSearch, searchEvents]);
 
+    const showingSearchResults = Boolean(appliedSearch);
+    const showingEventList = showingSearchResults || Boolean(selectedMonth);
     const visibleEvents = useMemo(() => {
-        const query = appliedSearch.toLocaleLowerCase();
-        const filtered = monthEvents.filter((event) => !query || [
-            event.eventName,
-            event.eventLocation,
-            event.eventDescription ?? "",
-            formatEventDate(event.eventDate),
-        ].some((value) => value.toLocaleLowerCase().includes(query)));
-
-        return filtered.sort((left, right) => {
+        return [...(showingSearchResults ? searchedEvents : monthEvents)].sort((left, right) => {
             const comparison = sortBy === "name"
                 ? left.eventName.localeCompare(right.eventName)
                 : sortBy === "location"
@@ -131,7 +137,7 @@ export const ManageEvents = () => {
                     : `${left.eventDate}T${left.eventStartTime ?? ""}`.localeCompare(`${right.eventDate}T${right.eventStartTime ?? ""}`);
             return sortAscending ? comparison : -comparison;
         });
-    }, [appliedSearch, monthEvents, sortAscending, sortBy]);
+    }, [monthEvents, searchedEvents, showingSearchResults, sortAscending, sortBy]);
 
     const selectMonth = async (month: EventMonth) => {
         clearFeedback();
@@ -223,12 +229,12 @@ export const ManageEvents = () => {
     };
 
     const refreshCurrentMonth = async () => {
-        if (!selectedMonth) return;
         try {
-            setMonthEvents(await loadMonth(selectedMonth.year, selectedMonth.month));
             setMonths(await loadMonths());
+            if (appliedSearch) setSearchedEvents(await searchEvents(appliedSearch));
+            if (selectedMonth) setMonthEvents(await loadMonth(selectedMonth.year, selectedMonth.month));
         } catch {
-            setMonthEvents([]);
+            if (selectedMonth) setMonthEvents([]);
         }
     };
 
@@ -328,35 +334,36 @@ export const ManageEvents = () => {
                                 setSearchQuery={setSearchQuery}
                                 isOnSearch={isOnSearch}
                                 handleClearSearch={clearSearch}
-                                placeholder={selectedMonth ? "Search events in this month..." : "Search available months..."}
+                                placeholder="Search events..."
                             />
                         </div>
-                        {selectedMonth && (
-                            <h3 className="text-lg font-semibold text-slate-900 sm:ml-auto">{monthName(selectedMonth.month, selectedMonth.year)}</h3>
-                        )}
+                        {(showingSearchResults || selectedMonth) && <h3 className="text-lg font-semibold text-slate-900 sm:ml-auto">{showingSearchResults || !selectedMonth ? "Search results" : monthName(selectedMonth.month, selectedMonth.year)}</h3>}
                     </div>
 
-                    {!selectedMonth ? (
+                    {!showingEventList ? (
                         isLoadingMonths ? (
                             <p className="rounded-xl border border-slate-200 bg-white p-10 text-center text-sm text-slate-500">Loading available months...</p>
-                        ) : visibleMonths.length === 0 ? (
+                        ) : months.length === 0 ? (
                             <p className="rounded-xl border border-slate-200 bg-white p-10 text-center text-sm text-slate-500">
                                 {appliedSearch ? "No months match your search." : "No scheduled events are available."}
                             </p>
                         ) : (
-                            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-                                {visibleMonths.map((month) => (
-                                    <button key={`${month.year}-${month.month}`} onClick={() => void selectMonth(month)} className="group rounded-xl border border-slate-200 bg-white p-5 text-left shadow-sm transition hover:border-slate-400 hover:shadow-md">
-                                        <div className="flex items-start justify-between gap-3">
-                                            <div>
-                                                <p className="text-lg font-semibold text-slate-950">{monthName(month.month, month.year)}</p>
-                                                <p className="mt-1 text-sm text-slate-500">{month.eventCount} scheduled event{month.eventCount === 1 ? "" : "s"}</p>
-                                            </div>
-                                            <span className="rounded-lg bg-slate-100 p-2 text-slate-600 group-hover:bg-slate-200"><ChevronRight size={18} /></span>
-                                        </div>
-                                    </button>
+                            <ManagementTable
+                                headers={<tr><th className="px-4 py-3">Month</th><th className="px-4 py-3">Events</th><th className="px-4 py-3">Actions</th></tr>}
+                                minWidth="min-w-[600px]"
+                            >
+                                {months.map((month) => (
+                                    <tr key={`${month.year}-${month.month}`} className="align-middle hover:bg-slate-100">
+                                        <td className="px-4 py-4 font-semibold text-slate-900">{monthName(month.month, month.year)}</td>
+                                        <td className="px-4 py-4 text-slate-700">{month.eventCount} event{month.eventCount === 1 ? "" : "s"}</td>
+                                        <td className="px-4 py-4">
+                                            <button onClick={() => void selectMonth(month)} className="inline-flex items-center gap-1 rounded-md border border-slate-300 px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-white">
+                                                View events <ChevronRight size={14} />
+                                            </button>
+                                        </td>
+                                    </tr>
                                 ))}
-                            </div>
+                            </ManagementTable>
                         )
                     ) : (
                         <section className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
@@ -374,15 +381,15 @@ export const ManageEvents = () => {
                                     </button>
                                 </div>
                             )}
-                            {isLoadingEvents ? (
+                            {(showingSearchResults ? isSearchingEvents : isLoadingEvents) ? (
                                 <p className="p-10 text-center text-sm text-slate-500">Loading events...</p>
                             ) : visibleEvents.length === 0 ? (
-                                <p className="p-10 text-center text-sm text-slate-500">{appliedSearch ? "No events match your search in this month." : "No events are scheduled for this month."}</p>
+                                <p className="p-10 text-center text-sm text-slate-500">{showingSearchResults ? "No events match your search." : "No events are scheduled for this month."}</p>
                             ) : (
                                 <ManagementTable
                                     minWidth="min-w-[900px]"
                                     headers={
-                                        <tr className="bg-blue-900 text-left text-sm font-semibold text-gray-100">
+                                        <tr>
                                             <th className="w-12 px-4 py-3">
                                                 <input aria-label="Select all visible events" type="checkbox" checked={allVisibleSelected} onChange={() => { setSelectionMode(true); setSelectedEventIds(allVisibleSelected ? [] : visibleIds); if (allVisibleSelected) setSelectionMode(false); }} className="h-4 w-4 rounded border-slate-300 accent-slate-900" />
                                             </th>

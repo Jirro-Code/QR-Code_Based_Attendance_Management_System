@@ -22,6 +22,10 @@ import { CookieConsent } from "./components/CookieConsent.tsx";
 import { ProtectedRoute } from "./components/ProtectedRoute.tsx";
 import { AdminRegistrationPage, StudentRegistrationPage } from "./pages/RegistrationPage.tsx";
 import { AdminApplicationsPage, StudentApplicationsPage } from "./pages/admin/ApplicationsPage.tsx";
+import { OfficerManagementPage } from "./pages/admin/management/OfficerManagementPage.tsx";
+import { OfficerLoginPage } from "./pages/officer/OfficerLoginPage.tsx";
+import { OfficerDashboard } from "./pages/officer/OfficerDashboard.tsx";
+import { OfficerProtectedRoute } from "./components/OfficerProtectedRoute.tsx";
 
 export const App = () => {
     return (
@@ -29,6 +33,7 @@ export const App = () => {
             <Routes>
                 <Route path="/admin-login" element={<AdminLoginPage />} />
                 <Route path="/student-login" element={<StudentLoginPage />} />
+                <Route path="/officer-login" element={<OfficerLoginPage />} />
                 <Route path="/student-registration/*" element={<StudentRegistrationPage />} />
                 <Route path="/admin-registration/*" element={<AdminRegistrationPage />} />
                 <Route path="/admin-dashboard" element={<ProtectedRoute allowedRole="admin"><AdminDashboard /></ProtectedRoute>} />
@@ -37,6 +42,7 @@ export const App = () => {
                 <Route path="/student-applications" element={<ProtectedRoute allowedRole="admin"><StudentApplicationsPage /></ProtectedRoute>} />
                 <Route path="/admin-applications" element={<ProtectedRoute allowedRole="admin"><AdminApplicationsPage /></ProtectedRoute>} />
                 <Route path="/manage-students" element={<ProtectedRoute allowedRole="admin"><ManageStudents /></ProtectedRoute>} />
+                <Route path="/manage-officers" element={<ProtectedRoute allowedRole="admin"><OfficerManagementPage /></ProtectedRoute>} />
                 <Route path="/manage-events" element={<ProtectedRoute allowedRole="admin"><ManageEvents /></ProtectedRoute>} />
                 <Route path="/create-event" element={<ProtectedRoute allowedRole="admin"><CreateEvent /></ProtectedRoute>} />
                 <Route path="/scanner" element={<ProtectedRoute allowedRole="admin"><ScannerPage /></ProtectedRoute>} />
@@ -45,6 +51,7 @@ export const App = () => {
                 <Route path="/archived-events" element={<ProtectedRoute allowedRole="admin"><ArchivedEvents /></ProtectedRoute>} />
                 <Route path="/archived-attendances" element={<ProtectedRoute allowedRole="admin"><ArchivedAttendances /></ProtectedRoute>} />
                 <Route path="/student-dashboard" element={<ProtectedRoute allowedRole="user"><StudentDashboard /></ProtectedRoute>} />
+                <Route path="/officer-dashboard" element={<OfficerProtectedRoute><OfficerDashboard /></OfficerProtectedRoute>} />
                 <Route path="/student-profile" element={<ProtectedRoute allowedRole="user"><StudentProfilePage /></ProtectedRoute>} />
                 <Route path="/student-change-password" element={<ProtectedRoute allowedRole="user"><StudentChangePasswordPage /></ProtectedRoute>} />
                 <Route path="/attendance-history" element={<ProtectedRoute allowedRole="user"><AttendanceHistoryPage /></ProtectedRoute>} />

@@ -3,18 +3,22 @@ import { SearchBar } from "../../../components/SearchBar.tsx";
 import { useView } from "../../../hooks/useView.ts";
 import { useEffect, useState } from "react";
 import { type Event } from "../../../services/events.ts";
-import { EventAttendanceCard } from "../../../components/cards/EventAttendanceCard.tsx";
 import { AttendanceCard } from "../../../components/cards/ViewCards/ViewAttendanceCard.tsx";
 import { AttendanceFilterOptions } from "../../../components/Filters/AttendanceFilter.tsx";
 import { ArchiveRestoreIcon, Ellipsis } from "lucide-react";
 import { useNavigate } from "react-router-dom";
+import { ManagementTable } from "../../../components/tables/ManagementTable.tsx";
 
 export const ArchivedAttendances = () => {
     useEffect(() => {
         window.scrollTo({ top: 0, left: 0 });
     }, []);
     const navigate = useNavigate();
-    const { useViewAllEventsWithArchivedAttendanceRecords, useSearchEvents, useViewEventWithAttendanceByStrandAndSection } = useView();
+    const {
+        useViewAllEventsWithArchivedAttendanceRecords: viewAllArchivedEventsWithAttendanceRecords,
+        useSearchEvents: searchEvents,
+        useViewEventWithAttendanceByStrandAndSection: viewEventsByStrandAndSection,
+    } = useView();
     const [error, setError] = useState<string>("");
     const [selectedEvent, setSelectedEvent] = useState<Event | null>(null);
     const [showFilter, setShowFilter] = useState<boolean>(false);
@@ -30,8 +34,8 @@ export const ArchivedAttendances = () => {
     const [selectedBySection, setSelectedBySection] = useState<string | null>(null);
     
     useEffect(() => {
-        useViewAllEventsWithArchivedAttendanceRecords(setEventArray, setError);
-    }, [setEventArray, setError]);
+        viewAllArchivedEventsWithAttendanceRecords(setEventArray, setError);
+    }, [setEventArray, setError, viewAllArchivedEventsWithAttendanceRecords]);
     
     const MONTHS = [
         "January", "February", "March", "April", "May", "June",
@@ -55,18 +59,18 @@ export const ArchivedAttendances = () => {
         setError("");
         
         let result: Event[] = [];
-        await useViewAllEventsWithArchivedAttendanceRecords((allEvents: Event[]) => {
+        await viewAllArchivedEventsWithAttendanceRecords((allEvents: Event[]) => {
             result = [...allEvents];
         }, setError);
         
         if (strandFilter || bySection) {
-            const filteredEvents = await useViewEventWithAttendanceByStrandAndSection(strandFilter, bySection, true, setError);
+            const filteredEvents = await viewEventsByStrandAndSection(strandFilter, bySection, true, setError);
             const filteredIds = new Set(filteredEvents.map((event) => event.id));
             result = result.filter((event) => filteredIds.has(event.id));
         }
         
         if (query.trim() !== "") {
-            const searchedEvents = await useSearchEvents(query.trim(), setError);
+            const searchedEvents = await searchEvents(query.trim(), setError);
             const searchedIds = new Set(searchedEvents.map((event) => event.id));
             result = result.filter((event) => searchedIds.has(event.id));
         }
@@ -150,38 +154,40 @@ export const ArchivedAttendances = () => {
         setSelectedEvent(event);
         setShowViewCard(true);
     };
+
+    const formatDate = (date: string) => {
+        const [year, month, day] = date.split("-").map(Number);
+        return new Date(year, month - 1, day).toLocaleDateString("en-PH", { year: "numeric", month: "short", day: "numeric" });
+    };
     
     
     return(
         <div className="min-h-screen bg-slate-100">
             <Header title="Archived Attendances" path="/manage-attendances" />
             
-            <div className="max-w-full mx-auto p-6">
-                <SearchBar handleSearch={handleSearch} setSearchQuery={setSearchQuery} searchQuery={searchQuery} isOnSearch={isOnSearch} handleClearSearch={handleClearSearch} handleFilterClick={() => setShowFilter(true)}/>
-                <p className="text-red-600 text-sm">{error}</p>
-                
-                <div className="mt-3 mb-3 flex items-center justify-between">
-                    <button onClick={() => navigate("/manage-attendances")}>
-                        <ArchiveRestoreIcon className="w-5 h-5" />
-                    </button>
-                    {!isOnSearch && 
-                        <button onClick={() => setShowFilter(true)}>
-                            <Ellipsis className="w-5 h-5" />
-                        </button>
-                    }
+            <main className="mx-auto max-w-7xl px-4 py-6 sm:px-6">
+                <div className="max-w-xl">
+                    <SearchBar handleSearch={handleSearch} setSearchQuery={setSearchQuery} searchQuery={searchQuery} isOnSearch={isOnSearch} handleClearSearch={handleClearSearch} handleFilterClick={() => setShowFilter(true)} placeholder="Search archived attendance events..." />
                 </div>
-                
-                {eventArray.length > 0 ? (
-                    <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-5 mt-4">
-                        {eventArray.map((event: Event) => (
-                            <EventAttendanceCard isArchived={true} key={event.id} event={event} onView={() => loadViewCard(event)}  />
-                        ))}
-                    </div>
-                ) : (
-                    <p className="text-center bg-gray-100 text-gray-400 text-sm h-50 flex justify-center items-center">No attendance records found.</p>
-                )}
-                
-            </div>
+                {error && <p role="alert" className="mt-4 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">{error}</p>}
+                <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
+                    <button onClick={() => navigate("/manage-attendances")} className="inline-flex items-center gap-2 rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50"><ArchiveRestoreIcon size={16} /> Active attendance</button>
+                    {!isOnSearch && <button onClick={() => setShowFilter(true)} aria-label="Open attendance filters" className="inline-flex items-center gap-2 rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50"><Ellipsis size={17} /> Filters</button>}
+                </div>
+                <section className="mt-5">
+                    {eventArray.length > 0 ? <ManagementTable minWidth="min-w-[900px]" headers={<tr>
+                        <th className="px-5 py-3">Event</th><th className="px-5 py-3">Date</th><th className="px-5 py-3">Time (PHT)</th><th className="px-5 py-3">Location</th><th className="px-5 py-3">Actions</th>
+                    </tr>}>
+                        {eventArray.map((event) => <tr key={event.id}>
+                            <td className="px-5 py-4"><p className="font-semibold text-slate-900">{event.eventName}</p><p className="mt-1 text-slate-500">{event.eventDescription}</p></td>
+                            <td className="px-5 py-4 text-slate-700">{formatDate(event.eventDate)}</td>
+                            <td className="px-5 py-4 text-slate-700">{event.eventStartTime?.slice(0, 5) ?? "—"}{event.eventEndTime ? `–${event.eventEndTime.slice(0, 5)}` : ""}</td>
+                            <td className="px-5 py-4 text-slate-700">{event.eventLocation}</td>
+                            <td className="px-5 py-4"><button onClick={() => loadViewCard(event)} className="rounded-md border border-slate-300 px-3 py-1.5 font-medium text-slate-700 hover:bg-slate-50">View records</button></td>
+                        </tr>)}
+                    </ManagementTable> : <p className="rounded-xl border border-slate-200 bg-white p-10 text-center text-sm text-slate-500">No archived attendance records found.</p>}
+                </section>
+            </main>
             {showViewCard && selectedEvent && <AttendanceCard event={selectedEvent} isOnArchive={true} section={selectedBySection} strand={selectedStrand} onClose={() => setShowViewCard(false)} onComplete={() => {applyAllFilters(selectedOrder, selectedMonth, selectedYear, selectedStrand, selectedBySection, selectedByTime,  searchQuery);}} />}
             {showFilter && (
                 <AttendanceFilterOptions
