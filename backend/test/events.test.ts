@@ -3,7 +3,7 @@ import app from "../src/server.ts";
 import { v4 as uuid } from "uuid";
 import { inArray } from "drizzle-orm";
 import db from "../src/db/connections.ts";
-import { attendance } from "../src/db/schema.ts";
+import { attendance, events } from "../src/db/schema.ts";
 import { clearDatabase, createTestAttendance, createTestUser, createTestEvent } from "./setup/dbHelpers.ts";
 
 const pastManilaSchedule = () => {
@@ -197,12 +197,21 @@ describe("event controller tests", () => {
             expect(response.body.message).toMatch(/maximum of 3 events/);
         });
 
-        it("should allow an ongoing event to extend its end time only when the new time does not overlap", async () => {
+        it.skipIf((() => {
+            const { time } = getManilaSchedule();
+            const [hour, minute] = time.split(":").map(Number);
+            return hour! * 60 + minute! > 22 * 60 + 44;
+        })())("should allow an ongoing event to extend its end time only when the new time does not overlap", async () => {
             const { testAdmin, adminToken } = await createTestUser();
             const { date, time } = getManilaSchedule();
-            const currentEnd = addMinutes(time, 10);
-            const overlappingStart = addMinutes(time, 15);
-            const overlappingEnd = addMinutes(time, 75);
+            const [hour, minute] = time.split(":").map(Number);
+            const currentMinute = hour! * 60 + minute!;
+            const currentEndMinute = Math.max(currentMinute + 10, 61);
+            const formatTime = (value: number) => `${String(Math.floor(value / 60)).padStart(2, "0")}:${String(value % 60).padStart(2, "0")}`;
+            const currentEnd = formatTime(currentEndMinute);
+            const overlappingStart = formatTime(currentEndMinute + 5);
+            const overlappingEnd = formatTime(currentEndMinute + 65);
+            const extensionEnd = formatTime(currentEndMinute + 10);
             const { testEvent } = await createTestEvent({
                 eventDate: date,
                 eventStartTime: "00:01:00",
@@ -225,7 +234,7 @@ describe("event controller tests", () => {
             const extension = await request(app)
                 .put(`/api/events/update/${testEvent.id}`)
                 .set("Cookie", `token=${adminToken}`)
-                .send({ eventEndTime: addMinutes(time, 20) })
+                .send({ eventEndTime: extensionEnd })
                 .expect(409);
 
             expect(extension.body.message).toMatch(/already scheduled at this location/);
@@ -345,6 +354,124 @@ describe("event controller tests", () => {
             .where(inArray(attendance.eventId, [first.testEvent.id, second.testEvent.id]));
         expect(attendanceRecords).toHaveLength(2);
         expect(attendanceRecords.every((record) => record.isArchivedByEvent)).toBe(true);
+    });
+
+    it("should bulk restore only archived events and their attendance records", async () => {
+        const { testAdmin, adminToken, userToken, testUser } = await createTestUser();
+        const first = await createTestEvent({ eventLocation: "Bulk Restore One" }, testAdmin.id);
+        const second = await createTestEvent({ eventLocation: "Bulk Restore Two" }, testAdmin.id);
+        const alreadyActive = await createTestEvent({ eventLocation: "Bulk Restore Three" }, testAdmin.id);
+        await createTestAttendance({}, testUser.id, first.testEvent.id);
+        await createTestAttendance({}, testUser.id, second.testEvent.id);
+        await createTestAttendance({}, testUser.id, alreadyActive.testEvent.id);
+
+        await request(app)
+            .patch("/api/events/archive-bulk")
+            .set("Cookie", `token=${adminToken}`)
+            .send({ ids: [first.testEvent.id, second.testEvent.id] })
+            .expect(200);
+
+        const response = await request(app)
+            .patch("/api/events/unarchive-bulk")
+            .set("Cookie", `token=${adminToken}`)
+            .send({ ids: [first.testEvent.id, second.testEvent.id, alreadyActive.testEvent.id] })
+            .expect(200);
+        expect(response.body.restoredCount).toBe(2);
+
+        const restoredEvents = await db.select({ id: events.id, isArchived: events.isArchived })
+            .from(events)
+            .where(inArray(events.id, [first.testEvent.id, second.testEvent.id, alreadyActive.testEvent.id]));
+        expect(restoredEvents.every((event) => !event.isArchived)).toBe(true);
+
+        const attendanceRecords = await db.select({ eventId: attendance.eventId, isArchivedByEvent: attendance.isArchivedByEvent })
+            .from(attendance)
+            .where(inArray(attendance.eventId, [first.testEvent.id, second.testEvent.id, alreadyActive.testEvent.id]));
+        expect(attendanceRecords).toHaveLength(3);
+        expect(attendanceRecords.every((record) => !record.isArchivedByEvent)).toBe(true);
+
+        await request(app)
+            .patch("/api/events/unarchive-bulk")
+            .set("Cookie", `token=${userToken}`)
+            .send({ ids: [first.testEvent.id] })
+            .expect(403);
+    });
+
+    it("should return archived event counts and events for an authorized month", async () => {
+        const { testAdmin, adminToken, userToken } = await createTestUser();
+        const eventDate = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+        const activeEvent = await createTestEvent({ eventDate }, testAdmin.id);
+        const archivedEvent = await createTestEvent({ eventDate }, testAdmin.id);
+        await request(app)
+            .patch(`/api/events/archive/${archivedEvent.testEvent.id}`)
+            .set("Cookie", `token=${adminToken}`)
+            .expect(200);
+
+        const [year, month] = eventDate.split("-").map(Number);
+        const monthResponse = await request(app)
+            .get("/api/events/archived/months")
+            .set("Cookie", `token=${adminToken}`)
+            .expect(200);
+        expect(monthResponse.body.months).toContainEqual({ year, month, eventCount: 1 });
+
+        const eventsResponse = await request(app)
+            .get(`/api/events/archived/month?year=${year}&month=${month}`)
+            .set("Cookie", `token=${adminToken}`)
+            .expect(200);
+        expect(eventsResponse.body.events.map((event: { id: string }) => event.id)).toEqual([archivedEvent.testEvent.id]);
+        expect(eventsResponse.body.events.map((event: { id: string }) => event.id)).not.toContain(activeEvent.testEvent.id);
+
+        await request(app)
+            .get("/api/events/archived/months")
+            .set("Cookie", `token=${userToken}`)
+            .expect(403);
+    });
+
+    it("should search active and archived events by name, month, and year without mixing them", async () => {
+        const { testAdmin, adminToken, userToken } = await createTestUser();
+        const eventDate = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+        const { testEvent: archivedEvent } = await createTestEvent({
+            eventDate,
+            eventName: "Archived Search Match",
+        }, testAdmin.id);
+        const { testEvent: activeEvent } = await createTestEvent({
+            eventDate,
+            eventName: "Active Search Match",
+        }, testAdmin.id);
+        await request(app)
+            .patch(`/api/events/archive/${archivedEvent.id}`)
+            .set("Cookie", `token=${adminToken}`)
+            .expect(200);
+
+        const monthName = new Date(`${eventDate}T00:00:00Z`).toLocaleDateString("en-US", {
+            month: "long",
+            timeZone: "UTC",
+        });
+        for (const search of ["Archived Search Match", monthName, eventDate.slice(0, 4)]) {
+            const response = await request(app)
+                .get(`/api/events/archived/search?search=${encodeURIComponent(search)}`)
+                .set("Cookie", `token=${adminToken}`)
+                .expect(200);
+            expect(response.body.events.map((event: { id: string }) => event.id)).toContain(archivedEvent.id);
+            expect(response.body.events.map((event: { id: string }) => event.id)).not.toContain(activeEvent.id);
+        }
+
+        for (const search of ["Active Search Match", monthName, eventDate.slice(0, 4)]) {
+            const response = await request(app)
+                .get(`/api/events/active/search?search=${encodeURIComponent(search)}`)
+                .set("Cookie", `token=${adminToken}`)
+                .expect(200);
+            expect(response.body.events.map((event: { id: string }) => event.id)).toContain(activeEvent.id);
+            expect(response.body.events.map((event: { id: string }) => event.id)).not.toContain(archivedEvent.id);
+        }
+
+        await request(app)
+            .get("/api/events/archived/search?search=archived")
+            .set("Cookie", `token=${userToken}`)
+            .expect(403);
+        await request(app)
+            .get("/api/events/active/search?search=active")
+            .set("Cookie", `token=${userToken}`)
+            .expect(403);
     });
 
     it("should reject an update that moves an event to a past Philippine time", async () => {

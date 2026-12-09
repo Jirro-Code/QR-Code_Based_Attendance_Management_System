@@ -173,6 +173,32 @@ export const events = pgTable("events", {
     updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull()
 });
 
+export const attendanceOfficers = pgTable("attendance_officers", {
+    id: uuid("id").primaryKey().defaultRandom(),
+    fullName: varchar("full_name", { length: 255 }).notNull(),
+    email: varchar("email", { length: 255 }).notNull(),
+    password: varchar("password", { length: 255 }).notNull(),
+    employeeId: varchar("employee_id", { length: 13 }).notNull().unique(),
+    isArchived: boolean("is_archived").notNull().default(false),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+}, (table) => [
+    uniqueIndex("attendance_officers_email_lower_unique").on(sql`lower(${table.email})`),
+]);
+
+export const eventAttendanceOfficers = pgTable("event_attendance_officers", {
+    id: uuid("id").primaryKey().defaultRandom(),
+    eventId: uuid("event_id").references(() => events.id, { onDelete: "cascade" }).notNull(),
+    officerId: uuid("officer_id").references(() => attendanceOfficers.id, { onDelete: "restrict" }).notNull(),
+    assignedBy: uuid("assigned_by").references(() => users.id, { onDelete: "set null" }),
+    isActive: boolean("is_active").notNull().default(true),
+    assignedAt: timestamp("assigned_at", { withTimezone: true }).defaultNow().notNull(),
+    removedAt: timestamp("removed_at", { withTimezone: true }),
+}, (table) => [
+    uniqueIndex("event_attendance_officers_active_unique").on(table.eventId, table.officerId).where(sql`${table.isActive} = true`),
+    index("event_attendance_officers_officer_active_idx").on(table.officerId, table.isActive),
+]);
+
 export const eventLocations = pgTable("event_locations", {
     id: uuid("id").primaryKey().defaultRandom(),
     name: varchar("name", { length: 255 }).notNull(),
@@ -246,6 +272,9 @@ export type PasswordResetToken = typeof passwordResetOTP.$inferSelect;
 export type NewPasswordResetToken = typeof passwordResetOTP.$inferInsert;
 export type Event = typeof events.$inferSelect;
 export type NewEvent = typeof events.$inferInsert;
+export type AttendanceOfficer = typeof attendanceOfficers.$inferSelect;
+export type NewAttendanceOfficer = typeof attendanceOfficers.$inferInsert;
+export type EventAttendanceOfficer = typeof eventAttendanceOfficers.$inferSelect;
 export type Attendance = typeof attendance.$inferSelect;
 export type NewAttendance = typeof attendance.$inferInsert;
 

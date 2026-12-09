@@ -3,7 +3,7 @@ import type  {AuthenticatedRequest} from "../middlewares/authToken.ts";
 import { users, attendance, passwordResetOTP, userRoleSchema } from "../db/schema.ts";
 import { db } from "../db/connections.ts";
 import { comparePassword, hashPassword } from "../utils/password.ts";
-import { eq, and, or, ilike, desc, not} from "drizzle-orm";
+import { eq, and, or, ilike, desc, not, isNull, sql, inArray} from "drizzle-orm";
 import z from "zod";
 import { generateProfilePictureSASUrl, updateProfilePicture, uploadProfilePicture } from "../services/azureBlob.ts";
 import { sendEmailUpdateEmail } from "../services/email.ts";
@@ -139,6 +139,165 @@ export const getAllUserByRole = async (req: AuthenticatedRequest, res: Response)
         res.status(500).json({message: "Error fetching users"});
     }
 }
+
+export const getStudentGroups = async (req: AuthenticatedRequest, res: Response) => {
+    try {
+        const query = z.object({
+            archived: z.enum(["true", "false"]),
+            strand: z.string().trim().min(1).optional(),
+        }).parse(req.query);
+        const archived = query.archived === "true";
+        const strandName = sql<string>`coalesce(${users.studentStrand}::text, 'Unassigned')`;
+        const whereConditions = [
+            eq(users.role, "user"),
+            eq(users.isArchived, archived),
+        ];
+        if (query.strand) {
+            whereConditions.push(query.strand === "Unassigned"
+                ? isNull(users.studentStrand)
+                : eq(users.studentStrand, userStrandSchema.parse(query.strand)));
+        }
+
+        if (query.strand) {
+            const sectionName = sql<string>`coalesce(nullif(btrim(${users.studentSection}), ''), 'Unassigned')`;
+            const sectionGroups = await db.select({
+                name: sectionName,
+                studentCount: sql<number>`count(*)::int`,
+            }).from(users)
+                .where(and(...whereConditions))
+                .groupBy(sectionName)
+                .orderBy(sectionName);
+            return res.status(200).json({ groups: sectionGroups });
+        }
+
+        const strandGroups = await db.select({
+            name: strandName,
+            studentCount: sql<number>`count(*)::int`,
+        }).from(users)
+            .where(and(...whereConditions))
+            .groupBy(strandName)
+            .orderBy(strandName);
+        return res.status(200).json({ groups: strandGroups });
+    } catch (error) {
+        if (error instanceof z.ZodError) {
+            return res.status(400).json({ message: "Invalid student group filters", errors: error.issues });
+        }
+        console.error("Error fetching student groups:", error);
+        return res.status(500).json({ message: "Error fetching student groups" });
+    }
+};
+
+export const getStudentsByGroup = async (req: AuthenticatedRequest, res: Response) => {
+    try {
+        const query = z.object({
+            archived: z.enum(["true", "false"]),
+            strand: z.string().trim().min(1),
+            section: z.string().trim().min(1).optional(),
+        }).parse(req.query);
+        const strandCondition = query.strand === "Unassigned"
+            ? isNull(users.studentStrand)
+            : eq(users.studentStrand, userStrandSchema.parse(query.strand));
+        const sectionCondition = query.section === "Unassigned"
+            ? or(isNull(users.studentSection), sql`btrim(${users.studentSection}) = ''`)
+            : query.section ? eq(users.studentSection, query.section) : undefined;
+        const userList = await db.query.users.findMany({
+            where: and(
+                eq(users.role, "user"),
+                eq(users.isArchived, query.archived === "true"),
+                strandCondition,
+                ...(sectionCondition ? [sectionCondition] : []),
+            ),
+            orderBy: desc(users.updatedAt),
+        });
+        const usersWithoutPasswords = userList.map(({ password, ...userWithoutPassword }) => userWithoutPassword);
+        return res.status(200).json({ users: usersWithoutPasswords });
+    } catch (error) {
+        if (error instanceof z.ZodError) {
+            return res.status(400).json({ message: "Invalid student filters", errors: error.issues });
+        }
+        console.error("Error fetching students by group:", error);
+        return res.status(500).json({ message: "Error fetching students by group" });
+    }
+};
+
+export const searchStudents = async (req: AuthenticatedRequest, res: Response) => {
+    try {
+        const query = z.object({
+            archived: z.enum(["true", "false"]),
+            search: z.string().trim().min(1),
+        }).parse(req.query);
+        const students = await db.query.users.findMany({
+            where: and(
+                eq(users.role, "user"),
+                eq(users.isArchived, query.archived === "true"),
+                or(
+                    ilike(users.username, `%${query.search}%`),
+                    ilike(users.studentId, `%${query.search}%`),
+                    ilike(users.studentLRN, `%${query.search}%`),
+                ),
+            ),
+            orderBy: desc(users.updatedAt),
+        });
+        return res.status(200).json({
+            users: students.map(({ password, ...student }) => student),
+        });
+    } catch (error) {
+        if (error instanceof z.ZodError) {
+            return res.status(400).json({ message: "Invalid student search query", errors: error.issues });
+        }
+        console.error("Error searching students:", error);
+        return res.status(500).json({ message: "Error searching students" });
+    }
+};
+
+const updateStudentsArchiveStatus = async (req: AuthenticatedRequest, res: Response, isArchived: boolean) => {
+    const ids = req.body.ids as string[];
+    if (new Set(ids).size !== ids.length) {
+        return res.status(400).json({ message: "Student IDs must be unique." });
+    }
+
+    try {
+        const result = await db.transaction(async (tx) => {
+            const eligibleStudents = await tx.select({ id: users.id }).from(users)
+                .where(and(
+                    inArray(users.id, ids),
+                    eq(users.role, "user"),
+                    eq(users.isArchived, !isArchived),
+                ));
+            if (eligibleStudents.length !== ids.length) return null;
+
+            await tx.update(attendance)
+                .set({ isArchivedByStudent: isArchived })
+                .where(inArray(attendance.userId, ids));
+            const updatedStudents = await tx.update(users)
+                .set({ isArchived, updatedAt: new Date() })
+                .where(and(
+                    inArray(users.id, ids),
+                    eq(users.role, "user"),
+                    eq(users.isArchived, !isArchived),
+                ))
+                .returning({ id: users.id });
+            return updatedStudents;
+        });
+
+        if (!result) {
+            return res.status(409).json({ message: "One or more selected students are no longer eligible for this action." });
+        }
+        return res.status(200).json({
+            message: isArchived ? "Students archived successfully." : "Students restored successfully.",
+            updatedCount: result.length,
+        });
+    } catch (error) {
+        console.error(`Error ${isArchived ? "archiving" : "restoring"} students:`, error);
+        return res.status(500).json({ message: `Error ${isArchived ? "archiving" : "restoring"} students.` });
+    }
+};
+
+export const archiveStudents = (req: AuthenticatedRequest, res: Response) =>
+    updateStudentsArchiveStatus(req, res, true);
+
+export const restoreStudents = (req: AuthenticatedRequest, res: Response) =>
+    updateStudentsArchiveStatus(req, res, false);
 
 
 export const searchUsers = async (req: AuthenticatedRequest, res: Response) => {

@@ -1,5 +1,6 @@
 import { Router } from "express";
 import { loginUser, logoutUser, forgotPassword, verifyOtp, getOtpStatus } from "../controllers/authController.ts";
+import { loginAttendanceOfficer } from "../controllers/officersController.ts";
 import { validateBody } from "../middlewares/validation.ts";
 import { userRoleSchema } from "../db/schema.ts";
 import z from "zod";
@@ -33,6 +34,10 @@ const verifyOtpSchema = z.object({
 
 
 router.post("/login", validateBody(loginSchema), loginUser);
+router.post("/officer/login", validateBody(z.object({
+    email: z.email("Invalid email address"),
+    password: z.string().min(1, "Password is required"),
+})), loginAttendanceOfficer);
 router.post("/logout", logoutUser);
 router.post("/forgotPassword", validateBody(forgotPasswordSchema), forgotPassword);
 router.post("/verifyOtp", validateBody(verifyOtpSchema), verifyOtp);

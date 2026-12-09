@@ -9,11 +9,16 @@ import {
     deleteEventLocation,
     endEventEarly,
     getAllEvents,
+    getArchivedEventMonths,
+    getArchivedEventsForMonth,
     getEventById,
     getEventLocations,
     getEventMonths,
     getEventsForMonth,
+    searchActiveEvents,
+    searchArchivedEvents,
     searchEvents,
+    unarchiveEvents,
     unarchiveEvent,
     updateEvent,
 } from "../controllers/eventsController.ts";
@@ -29,6 +34,7 @@ const createEventSchema = z.object({
     eventStartTime: eventTimeSchema,
     eventEndTime: eventTimeSchema,
     eventLocation: z.string().trim().min(2, "Event location must be at least 2 characters long").max(255),
+    officerIds: z.array(z.uuid()).refine((ids) => new Set(ids).size === ids.length, "Officer IDs must be unique.").optional(),
 });
 
 
@@ -39,6 +45,7 @@ const updateEventSchema = z.object({
     eventStartTime: eventTimeSchema.optional(),
     eventEndTime: eventTimeSchema.optional(),
     eventLocation: z.string().trim().min(2, "Event location must be at least 2 characters long").max(255).optional(),
+    officerIds: z.array(z.uuid()).refine((ids) => new Set(ids).size === ids.length, "Officer IDs must be unique.").optional(),
 });
 
 
@@ -60,6 +67,10 @@ const bulkArchiveSchema = z.object({
     ids: z.array(z.uuid("Invalid event ID")).min(1),
 });
 
+const eventSearchSchema = z.object({
+    search: z.string().trim().min(1, "Search term must be at least 1 character long"),
+});
+
 router.use(authToken);
 router.get("/months", getEventMonths);
 router.get("/month", validateQuery(monthSchema), getEventsForMonth);
@@ -68,12 +79,17 @@ router.get("/all", getAllEvents);
 router.get("/search", validateQuery(searchSchema), searchEvents);
 
 router.use( authAdminToken );
+router.get("/active/search", validateQuery(eventSearchSchema), searchActiveEvents);
+router.get("/archived/months", getArchivedEventMonths);
+router.get("/archived/month", validateQuery(monthSchema), getArchivedEventsForMonth);
+router.get("/archived/search", validateQuery(eventSearchSchema), searchArchivedEvents);
 router.get("/locations", getEventLocations);
 router.delete("/locations/:id", validateParams(uuidSchema), deleteEventLocation);
 router.post("/create", validateBody(createEventSchema), createEvent);
 router.put("/update/:id", validateParams(uuidSchema), validateBody(updateEventSchema), updateEvent);
 router.patch("/end-early/:id", validateParams(uuidSchema), endEventEarly);
 router.patch("/archive-bulk", validateBody(bulkArchiveSchema), archiveEvents);
+router.patch("/unarchive-bulk", validateBody(bulkArchiveSchema), unarchiveEvents);
 router.patch("/archive/:id", validateParams(uuidSchema), archiveEvent);
 router.patch("/unarchive/:id", validateParams(uuidSchema), unarchiveEvent);
 

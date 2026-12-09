@@ -1,0 +1,2 @@
+ALTER TABLE "event_attendance_officers" DROP CONSTRAINT "event_attendance_officers_event_officer_unique";--> statement-breakpoint
+CREATE UNIQUE INDEX "event_attendance_officers_active_unique" ON "event_attendance_officers" USING btree ("event_id","officer_id") WHERE "event_attendance_officers"."is_active" = true;

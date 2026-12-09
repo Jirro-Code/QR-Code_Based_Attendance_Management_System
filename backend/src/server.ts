@@ -5,6 +5,7 @@ import usersRoute from "./routes/usersRoute.ts";
 import eventsRoute from "./routes/eventsRoute.ts";
 import attendanceRoute from "./routes/attendanceRoute.ts";
 import applicationsRoute from "./routes/applicationsRoute.ts";
+import officersRoute from "./routes/officersRoute.ts";
 import morgan from "morgan";
 import helmet from "helmet";
 import cors from "cors";
@@ -30,6 +31,7 @@ app.use("/api/users", usersRoute);
 app.use("/api/events", eventsRoute);
 app.use("/api/attendance", attendanceRoute);
 app.use("/api/applications", applicationsRoute);
+app.use("/api/officers", officersRoute);
 
 
 export default app;

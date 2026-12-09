@@ -1,5 +1,5 @@
 import db from "../../src/db/connections.ts";
-import { users, attendance, events, eventLocations, studentApplications, adminApplications, applicationSubmissions, type NewUser, type NewEvent, type NewAttendance } from "../../src/db/schema.ts";
+import { users, attendance, events, eventLocations, studentApplications, adminApplications, applicationSubmissions, attendanceOfficers, type NewUser, type NewEvent, type NewAttendance } from "../../src/db/schema.ts";
 import { generateToken } from "../../src/utils/jwt.ts";
 import { hashPassword } from "../../src/utils/password.ts";
 
@@ -168,5 +168,6 @@ export const clearDatabase = async () => {
     await db.delete(attendance).execute();
     await db.delete(events).execute();
     await db.delete(eventLocations).execute();
+    await db.delete(attendanceOfficers).execute();
     await db.delete(users).execute();
 }

@@ -1,6 +1,6 @@
 import type {Response} from "express";
 import type {AuthenticatedRequest} from "../middlewares/authToken.ts";
-import {events, eventLocations, users, attendance} from "../db/schema.ts";
+import {events, eventLocations, users, attendance, attendanceOfficers, eventAttendanceOfficers} from "../db/schema.ts";
 import {db} from "../db/connections.ts";
 import { eq, desc, and, or, ilike, inArray, gte, lt, sql } from "drizzle-orm";
 import { z } from "zod";
@@ -85,6 +85,43 @@ const ensureEventLocation = async (tx: EventTransaction, value: string) => {
     return location.name;
 };
 
+const syncEventOfficerAssignments = async (
+    tx: EventTransaction,
+    eventId: string,
+    officerIds: string[],
+    assignedBy: string,
+) => {
+    if (new Set(officerIds).size !== officerIds.length) {
+        throw new EventRequestError("Officer IDs must be unique.", 400);
+    }
+    const activeOfficers = officerIds.length
+        ? await tx.select({ id: attendanceOfficers.id }).from(attendanceOfficers)
+            .where(and(inArray(attendanceOfficers.id, officerIds), eq(attendanceOfficers.isArchived, false)))
+        : [];
+    if (activeOfficers.length !== officerIds.length) {
+        throw new EventRequestError("All assigned officers must be active accounts.", 400);
+    }
+
+    const assignments = await tx.select().from(eventAttendanceOfficers)
+        .where(and(eq(eventAttendanceOfficers.eventId, eventId), eq(eventAttendanceOfficers.isActive, true)));
+    const wanted = new Set(officerIds);
+    const currentlyAssigned = new Set(assignments.map((assignment) => assignment.officerId));
+    const now = new Date();
+    for (const assignment of assignments) {
+        if (!wanted.has(assignment.officerId)) {
+            await tx.update(eventAttendanceOfficers)
+                .set({ isActive: false, removedAt: now })
+                .where(eq(eventAttendanceOfficers.id, assignment.id));
+        }
+    }
+    for (const officerId of officerIds) {
+        if (currentlyAssigned.has(officerId)) continue;
+        await tx.insert(eventAttendanceOfficers).values({
+            eventId, officerId, assignedBy, isActive: true, assignedAt: now, removedAt: null,
+        });
+    }
+};
+
 const lockEventSlot = async (tx: EventTransaction, location: string, eventDate: string) => {
     await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${`event-slot:${locationKey(location)}:${eventDate}`}, 0))`);
 };
@@ -144,16 +181,19 @@ const respondToEventError = (error: unknown, res: Response, fallback: string) =>
 
 export const createEvent = async (req: AuthenticatedRequest, res: Response) => {
     try {
+        const { officerIds = [], ...eventData } = req.body;
         const [newEvent] = await db.transaction(async (tx) => {
-            const eventLocation = await ensureEventLocation(tx, req.body.eventLocation);
-            assertFutureSchedule(req.body.eventDate, req.body.eventStartTime);
-            assertMinimumEventDuration(req.body.eventStartTime, req.body.eventEndTime);
-            await assertSlotAvailable(tx, eventLocation, req.body.eventDate, req.body.eventStartTime, req.body.eventEndTime);
-            return tx.insert(events).values({
-                ...req.body,
+            const eventLocation = await ensureEventLocation(tx, eventData.eventLocation);
+            assertFutureSchedule(eventData.eventDate, eventData.eventStartTime);
+            assertMinimumEventDuration(eventData.eventStartTime, eventData.eventEndTime);
+            await assertSlotAvailable(tx, eventLocation, eventData.eventDate, eventData.eventStartTime, eventData.eventEndTime);
+            const [event] = await tx.insert(events).values({
+                ...eventData,
                 eventLocation,
                 createdBy: req.user!.id,
             }).returning();
+            if (officerIds.length) await syncEventOfficerAssignments(tx, event!.id, officerIds, req.user!.id);
+            return [event];
         });
         
         res.status(201).json({message: "Event created successfully", event: newEvent});
@@ -278,16 +318,17 @@ export const searchEvents = async (req: AuthenticatedRequest, res: Response) => 
 export const updateEvent = async (req: AuthenticatedRequest, res: Response) => {
     try {
         const eventId = z.string().parse(req.params.id);
+        const { officerIds, ...eventUpdates } = req.body;
         const [updatedEvent] = await db.transaction(async (tx) => {
             const [existingEvent] = await tx.select().from(events).where(eq(events.id, eventId)).for("update");
             if (!existingEvent) return [];
 
-            const eventLocation = req.body.eventLocation === undefined
+            const eventLocation = eventUpdates.eventLocation === undefined
                 ? existingEvent.eventLocation
-                : await ensureEventLocation(tx, req.body.eventLocation);
-            const eventDate = req.body.eventDate ?? existingEvent.eventDate;
-            const eventStartTime = req.body.eventStartTime ?? existingEvent.eventStartTime;
-            const eventEndTime = req.body.eventEndTime ?? existingEvent.eventEndTime;
+                : await ensureEventLocation(tx, eventUpdates.eventLocation);
+            const eventDate = eventUpdates.eventDate ?? existingEvent.eventDate;
+            const eventStartTime = eventUpdates.eventStartTime ?? existingEvent.eventStartTime;
+            const eventEndTime = eventUpdates.eventEndTime ?? existingEvent.eventEndTime;
             const dateChanged = eventDate !== existingEvent.eventDate;
             const startTimeChanged = (eventStartTime?.slice(0, 5) ?? null) !== (existingEvent.eventStartTime?.slice(0, 5) ?? null);
             const endTimeChanged = (eventEndTime?.slice(0, 5) ?? null) !== (existingEvent.eventEndTime?.slice(0, 5) ?? null);
@@ -316,7 +357,7 @@ export const updateEvent = async (req: AuthenticatedRequest, res: Response) => {
             }
 
             const [updated] = await tx.update(events).set({
-                ...req.body,
+                ...eventUpdates,
                 eventLocation,
                 eventDate,
                 eventStartTime,
@@ -324,6 +365,7 @@ export const updateEvent = async (req: AuthenticatedRequest, res: Response) => {
                 updatedAt: new Date(),
             }).where(eq(events.id, eventId)).returning();
             if (!updated) return [];
+            if (officerIds !== undefined) await syncEventOfficerAssignments(tx, eventId, officerIds, req.user!.id);
             const [creator] = await tx.select({ username: users.username }).from(users).where(eq(users.id, updated.createdBy));
             return [{ ...updated, creator: creator?.username ?? "" }];
         });
@@ -391,6 +433,75 @@ export const getEventMonths = async (_req: AuthenticatedRequest, res: Response) 
     }
 };
 
+export const getArchivedEventMonths = async (_req: AuthenticatedRequest, res: Response) => {
+    try {
+        const months = await db.select({
+            year: sql<number>`extract(year from ${events.eventDate})::int`,
+            month: sql<number>`extract(month from ${events.eventDate})::int`,
+            eventCount: sql<number>`count(*)::int`,
+        }).from(events)
+            .where(eq(events.isArchived, true))
+            .groupBy(sql`extract(year from ${events.eventDate})`, sql`extract(month from ${events.eventDate})`)
+            .orderBy(sql`extract(year from ${events.eventDate}) desc`, sql`extract(month from ${events.eventDate}) desc`);
+
+        res.status(200).json({ months });
+    } catch (error) {
+        respondToEventError(error, res, "Error fetching archived event months");
+    }
+};
+
+const searchEventsByArchiveStatus = async (
+    req: AuthenticatedRequest,
+    res: Response,
+    isArchived: boolean,
+) => {
+    try {
+        const term = z.string().trim().min(1).parse(req.query.search);
+        const monthNumber = Number(term);
+        const matchingMonth = Number.isInteger(monthNumber) && monthNumber >= 1 && monthNumber <= 12
+            ? sql`extract(month from ${events.eventDate})::int = ${monthNumber}`
+            : undefined;
+        const matchingEvents = await db.select({
+            id: events.id,
+            eventName: events.eventName,
+            eventDescription: events.eventDescription,
+            eventDate: events.eventDate,
+            eventStartTime: events.eventStartTime,
+            eventEndTime: events.eventEndTime,
+            endedAt: events.endedAt,
+            eventLocation: events.eventLocation,
+            createdAt: events.createdAt,
+            updatedAt: events.updatedAt,
+            isArchived: events.isArchived,
+            creator: users.username,
+        }).from(events)
+            .leftJoin(users, eq(events.createdBy, users.id))
+            .where(and(
+                eq(events.isArchived, isArchived),
+                or(
+                    ilike(events.eventName, `%${term}%`),
+                    ilike(sql`to_char(${events.eventDate}, 'FMMonth')`, `%${term}%`),
+                    ilike(sql`extract(year from ${events.eventDate})::text`, `%${term}%`),
+                    ...(matchingMonth ? [matchingMonth] : []),
+                ),
+            ))
+            .orderBy(desc(events.eventDate));
+
+        res.status(200).json({ events: matchingEvents });
+    } catch (error) {
+        if (error instanceof z.ZodError) {
+            return res.status(400).json({ message: "Invalid event search query", errors: error.issues });
+        }
+        respondToEventError(error, res, `Error searching ${isArchived ? "archived" : "active"} events`);
+    }
+};
+
+export const searchActiveEvents = async (req: AuthenticatedRequest, res: Response) =>
+    searchEventsByArchiveStatus(req, res, false);
+
+export const searchArchivedEvents = async (req: AuthenticatedRequest, res: Response) =>
+    searchEventsByArchiveStatus(req, res, true);
+
 export const getEventsForMonth = async (req: AuthenticatedRequest, res: Response) => {
     try {
         const year = Number(req.query.year);
@@ -422,6 +533,40 @@ export const getEventsForMonth = async (req: AuthenticatedRequest, res: Response
         res.status(200).json({ events: monthEvents });
     } catch (error) {
         respondToEventError(error, res, "Error fetching events for month");
+    }
+};
+
+export const getArchivedEventsForMonth = async (req: AuthenticatedRequest, res: Response) => {
+    try {
+        const year = Number(req.query.year);
+        const month = Number(req.query.month);
+        const startDate = `${year}-${String(month).padStart(2, "0")}-01`;
+        const endDate = new Date(Date.UTC(year, month, 1)).toISOString().slice(0, 10);
+        const monthEvents = await db.select({
+            id: events.id,
+            eventName: events.eventName,
+            eventDescription: events.eventDescription,
+            eventDate: events.eventDate,
+            eventStartTime: events.eventStartTime,
+            eventEndTime: events.eventEndTime,
+            endedAt: events.endedAt,
+            eventLocation: events.eventLocation,
+            createdAt: events.createdAt,
+            updatedAt: events.updatedAt,
+            isArchived: events.isArchived,
+            creator: users.username,
+        }).from(events)
+            .innerJoin(users, eq(events.createdBy, users.id))
+            .where(and(
+                eq(events.isArchived, true),
+                gte(events.eventDate, startDate),
+                lt(events.eventDate, endDate),
+            ))
+            .orderBy(events.eventDate, events.eventStartTime);
+
+        res.status(200).json({ events: monthEvents });
+    } catch (error) {
+        respondToEventError(error, res, "Error fetching archived events for month");
     }
 };
 
@@ -487,6 +632,47 @@ export const archiveEvents = async (req: AuthenticatedRequest, res: Response) =>
         res.status(200).json({ message: "Events archived successfully", archivedCount: result.length });
     } catch (error) {
         respondToEventError(error, res, "Error archiving events");
+    }
+};
+
+export const unarchiveEvents = async (req: AuthenticatedRequest, res: Response) => {
+    try {
+        const eventIds = req.body.ids as string[];
+        const restoredEvents = await db.transaction(async (tx) => {
+            const existingEvents = await tx.select({
+                id: events.id,
+                isArchived: events.isArchived,
+                eventLocation: events.eventLocation,
+                eventDate: events.eventDate,
+                eventStartTime: events.eventStartTime,
+                eventEndTime: events.eventEndTime,
+            }).from(events).where(inArray(events.id, eventIds));
+            if (existingEvents.length !== new Set(eventIds).size) {
+                throw new EventRequestError("One or more selected events no longer exist.", 404);
+            }
+
+            const archivedEvents = existingEvents
+                .filter((event) => event.isArchived)
+                .sort((left, right) =>
+                    `${locationKey(left.eventLocation)}:${left.eventDate}:${left.eventStartTime ?? ""}`
+                        .localeCompare(`${locationKey(right.eventLocation)}:${right.eventDate}:${right.eventStartTime ?? ""}`));
+            const restoredIds: string[] = [];
+            for (const event of archivedEvents) {
+                await assertSlotAvailable(tx, event.eventLocation, event.eventDate, event.eventStartTime, event.eventEndTime, event.id);
+                await tx.update(attendance).set({ isArchivedByEvent: false })
+                    .where(eq(attendance.eventId, event.id));
+                const [restored] = await tx.update(events)
+                    .set({ isArchived: false, updatedAt: new Date() })
+                    .where(and(eq(events.id, event.id), eq(events.isArchived, true)))
+                    .returning({ id: events.id });
+                if (restored) restoredIds.push(restored.id);
+            }
+            return restoredIds;
+        });
+
+        res.status(200).json({ message: "Events restored successfully", restoredCount: restoredEvents.length });
+    } catch (error) {
+        respondToEventError(error, res, "Error restoring events");
     }
 };
 

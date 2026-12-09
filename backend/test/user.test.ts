@@ -1,7 +1,9 @@
 import request from "supertest";
 import app from "../src/server.ts";
 import { v4 as uuid } from "uuid";
-import { clearDatabase, createMultipleUser } from "./setup/dbHelpers.ts";
+import db from "../src/db/connections.ts";
+import { attendance } from "../src/db/schema.ts";
+import { clearDatabase, createMultipleUser, createTestAttendance, createTestEvent, createTestUser } from "./setup/dbHelpers.ts";
 
 describe("user controller tests", () => {
     afterEach(async () => {
@@ -45,6 +47,143 @@ describe("user controller tests", () => {
             expect(response2.body.users).toHaveLength(2);
         })
     })
+
+    describe("GET /api/users/student-groups and /students-by-group", () => {
+        it("should count active and archived strands, sections, and students consistently", async () => {
+            const { testUsers: roomAUsers, testAdminsToken } = await createMultipleUser(
+                { studentStrand: "ICT", studentSection: "Room A" },
+                2,
+                1,
+            );
+            await createMultipleUser({ studentStrand: "ICT", studentSection: "Room B" }, 1, 0);
+            const { testUsers: unassignedUsers } = await createMultipleUser(
+                { studentStrand: "ICT", studentSection: "   " },
+                1,
+                0,
+            );
+            const adminToken = testAdminsToken[0] ?? "";
+
+            const strandGroups = await request(app)
+                .get("/api/users/student-groups?archived=false")
+                .set("Cookie", `token=${adminToken}`)
+                .expect(200);
+            expect(strandGroups.body.groups).toContainEqual({ name: "ICT", studentCount: 4 });
+
+            const sections = await request(app)
+                .get("/api/users/student-groups?archived=false&strand=ICT")
+                .set("Cookie", `token=${adminToken}`)
+                .expect(200);
+            expect(sections.body.groups).toEqual([
+                { name: "Room A", studentCount: 2 },
+                { name: "Room B", studentCount: 1 },
+                { name: "Unassigned", studentCount: 1 },
+            ]);
+
+            const roster = await request(app)
+                .get("/api/users/students-by-group?archived=false&strand=ICT&section=Room%20A")
+                .set("Cookie", `token=${adminToken}`)
+                .expect(200);
+            expect(roster.body.users).toHaveLength(2);
+            expect(roster.body.users.every((user: { password?: string }) => !("password" in user))).toBe(true);
+
+            const strandRoster = await request(app)
+                .get("/api/users/students-by-group?archived=false&strand=ICT")
+                .set("Cookie", `token=${adminToken}`)
+                .expect(200);
+            expect(strandRoster.body.users).toHaveLength(4);
+
+            await request(app)
+                .patch(`/api/users/archive/${roomAUsers[0]!.id}`)
+                .set("Cookie", `token=${adminToken}`)
+                .expect(200);
+            const archivedRoster = await request(app)
+                .get("/api/users/students-by-group?archived=true&strand=ICT&section=Room%20A")
+                .set("Cookie", `token=${adminToken}`)
+                .expect(200);
+            expect(archivedRoster.body.users.map((user: { id: string }) => user.id)).toEqual([roomAUsers[0]!.id]);
+
+            const unassignedRoster = await request(app)
+                .get("/api/users/students-by-group?archived=false&strand=ICT&section=Unassigned")
+                .set("Cookie", `token=${adminToken}`)
+                .expect(200);
+            expect(unassignedRoster.body.users.map((user: { id: string }) => user.id)).toEqual([unassignedUsers[0]!.id]);
+        });
+    });
+
+    describe("student direct search and bulk archive/restore", () => {
+        it("searches only the requested student status and updates attendance flags transactionally", async () => {
+            const { testUser, testAdmin, userToken, adminToken } = await createTestUser({
+                username: "Unique Student Search",
+                studentStrand: "ICT",
+                studentSection: "Search Section",
+            });
+            const { testEvent } = await createTestEvent({}, testAdmin.id);
+            await createTestAttendance({}, testUser.id, testEvent.id);
+
+            for (const search of [testUser.username, testUser.studentId, testUser.studentLRN]) {
+                const response = await request(app)
+                    .get(`/api/users/students/search?archived=false&search=${encodeURIComponent(search ?? "")}`)
+                    .set("Cookie", `token=${adminToken}`)
+                    .expect(200);
+                expect(response.body.users.map((user: { id: string }) => user.id)).toContain(testUser.id);
+                expect(response.body.users.every((user: { password?: string }) => !("password" in user))).toBe(true);
+            }
+
+            await request(app)
+                .get("/api/users/students/search?archived=false&search=Unique")
+                .set("Cookie", `token=${userToken}`)
+                .expect(403);
+
+            const archived = await request(app)
+                .patch("/api/users/students/archive-bulk")
+                .set("Cookie", `token=${adminToken}`)
+                .send({ ids: [testUser.id] })
+                .expect(200);
+            expect(archived.body.updatedCount).toBe(1);
+
+            const activeSearch = await request(app)
+                .get("/api/users/students/search?archived=false&search=Unique")
+                .set("Cookie", `token=${adminToken}`)
+                .expect(200);
+            const archivedSearch = await request(app)
+                .get("/api/users/students/search?archived=true&search=Unique")
+                .set("Cookie", `token=${adminToken}`)
+                .expect(200);
+            expect(activeSearch.body.users).toHaveLength(0);
+            expect(archivedSearch.body.users.map((user: { id: string }) => user.id)).toEqual([testUser.id]);
+
+            const archivedAttendance = await db.select({ isArchivedByStudent: attendance.isArchivedByStudent })
+                .from(attendance);
+            expect(archivedAttendance).toEqual([{ isArchivedByStudent: true }]);
+
+            await request(app)
+                .patch("/api/users/students/archive-bulk")
+                .set("Cookie", `token=${adminToken}`)
+                .send({ ids: [testUser.id] })
+                .expect(409);
+
+            const restored = await request(app)
+                .patch("/api/users/students/restore-bulk")
+                .set("Cookie", `token=${adminToken}`)
+                .send({ ids: [testUser.id] })
+                .expect(200);
+            expect(restored.body.updatedCount).toBe(1);
+            const restoredAttendance = await db.select({ isArchivedByStudent: attendance.isArchivedByStudent })
+                .from(attendance);
+            expect(restoredAttendance).toEqual([{ isArchivedByStudent: false }]);
+
+            await request(app)
+                .patch("/api/users/students/restore-bulk")
+                .set("Cookie", `token=${userToken}`)
+                .send({ ids: [testUser.id] })
+                .expect(403);
+            await request(app)
+                .patch("/api/users/students/restore-bulk")
+                .set("Cookie", `token=${adminToken}`)
+                .send({ ids: [testUser.id, testUser.id] })
+                .expect(400);
+        });
+    });
     
     describe("GET /api/users/search", () => {
         it("should return 200 and a list of users matching the search term for admin", async () => {
