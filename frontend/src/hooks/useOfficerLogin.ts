@@ -7,11 +7,11 @@ export const useOfficerLogin = () => {
     const [error, setError] = useState("");
     const [isLoading, setIsLoading] = useState(false);
 
-    const login = async (email: string, password: string) => {
+    const login = async (employeeId: string, password: string) => {
         setError("");
         setIsLoading(true);
         try {
-            await loginOfficer(email, password);
+            await loginOfficer(employeeId, password);
             navigate("/officer-dashboard", { replace: true });
         } catch (cause) {
             setError(cause instanceof Error ? cause.message : "Unable to log in.");

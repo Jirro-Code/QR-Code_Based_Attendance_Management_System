@@ -1,30 +1,35 @@
 import { useEffect, useState } from "react";
 import { searchOfficerCandidates, type AttendanceOfficer } from "../services/officers";
 
-export const useOfficerCandidates = (search: string) => {
+export const useOfficerCandidates = (
+    search: string,
+    schedule?: { eventId?: string; eventDate: string; eventStartTime: string; eventEndTime: string },
+    refreshKey = 0,
+) => {
+    const key = `${search}|${schedule?.eventId ?? ""}|${schedule?.eventDate ?? ""}|${schedule?.eventStartTime ?? ""}|${schedule?.eventEndTime ?? ""}|${refreshKey}`;
     const [result, setResult] = useState<{
-        search: string | null;
+        key: string | null;
         officers: AttendanceOfficer[];
         error: string;
-    }>({ search: null, officers: [], error: "" });
+    }>({ key: null, officers: [], error: "" });
 
     useEffect(() => {
         let current = true;
-        searchOfficerCandidates(search)
-            .then((officers) => { if (current) setResult({ search, officers, error: "" }); })
+        searchOfficerCandidates(search, schedule)
+            .then((officers) => { if (current) setResult({ key, officers, error: "" }); })
             .catch((cause: unknown) => {
                 if (current) setResult({
-                    search,
+                    key,
                     officers: [],
                     error: cause instanceof Error ? cause.message : "Unable to load officer accounts.",
                 });
             });
         return () => { current = false; };
-    }, [search]);
+    }, [key, search, schedule]);
 
     return {
-        officers: result.search === search ? result.officers : [],
-        isLoading: result.search !== search,
-        error: result.search === search ? result.error : "",
+        officers: result.key === key ? result.officers : [],
+        isLoading: result.key !== key,
+        error: result.key === key ? result.error : "",
     };
 };

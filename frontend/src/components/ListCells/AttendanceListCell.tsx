@@ -15,25 +15,33 @@ type ListCellProps = {
     onRestored?: (attendanceId: string) => void;
     setShowNotification: React.Dispatch<React.SetStateAction<boolean>>;
     onSetNotif: React.Dispatch<React.SetStateAction<{ title: string; message: string }>>;
+    isSelected?: boolean;
+    onSelectionChange?: () => void;
 };
 
-export const AttendanceListCell = ({ attendance, number, onUpdated, onArchived, onRestored, setShowNotification, onSetNotif }: ListCellProps) => {
-    const [user, setUser] = useState<Partial<User>>();
+export const AttendanceListCell = ({ attendance, number, onUpdated, onArchived, onRestored, setShowNotification, onSetNotif, isSelected = false, onSelectionChange }: ListCellProps) => {
+    const [user, setUser] = useState<Partial<User>>(() => ({
+        username: attendance.username,
+        studentStrand: attendance.strand ?? undefined,
+        studentSection: attendance.section ?? undefined,
+        studentId: attendance.studentId ?? undefined,
+    }));
     const [showUpdateCard, setShowUpdateCard] = useState<boolean>(false);
     const [showArchiveCard, setShowArchiveCard] = useState<boolean>(false);
     const [showUnarchiveCard, setShowUnarchiveCard] = useState<boolean>(false);
     const { useViewUser } = useView();
     
     useEffect(() => {
-        if (attendance.userId) {
+        if (attendance.userId && !attendance.username) {
             useViewUser(attendance.userId, () => {}).then((data) => {
                 setUser(data);
             });
         }
-    }, [attendance.userId]);
+    }, [attendance.userId, attendance.username]);
     
     return (
-        <div className={`${number % 2 === 0 ? "bg-white" : "bg-gray-50"} min-w-160 grid grid-cols-[0.3fr_repeat(7,1fr)] items-center px-5 py-3.5 text-sm hover:bg-blue-50/50 transition-colors`}>
+        <div className={`${number % 2 === 0 ? "bg-white" : "bg-gray-50"} min-w-180 grid grid-cols-[auto_0.3fr_repeat(7,1fr)] items-center px-5 py-3.5 text-sm hover:bg-blue-50/50 transition-colors`}>
+            <div>{onSelectionChange && <input aria-label={`Select attendance record ${number}`} type="checkbox" checked={isSelected} onChange={onSelectionChange} className="h-4 w-4 accent-slate-900" />}</div>
             <div className="text-gray-400 font-medium">{number}</div>
             <div className="font-semibold text-gray-800 px-0.5 overflow-hidden text-ellipsis whitespace-nowrap">{user?.username}</div>
             <div className="text-gray-600 px-0.5">{user?.studentStrand}</div>

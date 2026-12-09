@@ -3,9 +3,10 @@ import { useEventManagement } from "../../../hooks/useEventManagement";
 import { Input } from "../../Input/Input";
 import type { Event, EventLocation } from "../../../services/events";
 import { CancelButton } from "../../Button";
-import { getManilaDate, getManilaTime, getMinimumEventEndTime, isEventOngoing, isFutureManilaSchedule, isValidEventDuration } from "../../../utils/eventSchedule";
+import { getManilaDate, isEventOngoing, isFutureManilaSchedule, isValidEventDuration, isValidLateTime } from "../../../utils/eventSchedule";
 import { OfficerAssignmentPicker } from "../../OfficerAssignmentPicker";
 import { getEventOfficerAssignments } from "../../../services/officers";
+import { TimeInput12Hour } from "../../Input/TimeInput12Hour";
 
 type UpdateEventCardProps = {
     event: Partial<Event>;
@@ -23,6 +24,7 @@ export const UpdateEventCard = ({ event, isDisabled, onUpdated, setShowNotificat
     const [customLocation, setCustomLocation] = useState("");
     const [confirmEndEarly, setConfirmEndEarly] = useState(false);
     const [officerIds, setOfficerIds] = useState<string[]>([]);
+    const [assignedOfficers, setAssignedOfficers] = useState<Pick<import("../../../services/officers").AttendanceOfficer, "id" | "fullName" | "employeeId">[]>([]);
     const [assignmentsLoaded, setAssignmentsLoaded] = useState(false);
     const [assignmentError, setAssignmentError] = useState("");
     const { action, error, loadLocations, update, endEarly, setErrorMessage, clearFeedback } = useEventManagement();
@@ -38,6 +40,7 @@ export const UpdateEventCard = ({ event, isDisabled, onUpdated, setShowNotificat
             .then(({ assignments }) => {
                 if (!current) return;
                 setOfficerIds(assignments.map(({ id }) => id));
+                setAssignedOfficers(assignments.map(({ id, fullName, employeeId }) => ({ id, fullName, employeeId })));
                 setAssignmentsLoaded(true);
             })
             .catch((cause: unknown) => {
@@ -52,20 +55,6 @@ export const UpdateEventCard = ({ event, isDisabled, onUpdated, setShowNotificat
     const ongoing = isEventOngoing(event);
     const canEditSchedule = !isDisabled && !ongoing;
     const canEditEndTime = !isDisabled || ongoing;
-    const currentTime = getManilaTime();
-    const originalTime = event.eventStartTime?.slice(0, 5);
-    const minTime = formData.eventDate === getManilaDate()
-        ? originalTime && originalTime < currentTime ? originalTime : currentTime
-        : undefined;
-    const minimumEndTime = ongoing && event.eventEndTime
-        ? (() => {
-            const [hour, minute] = event.eventEndTime.slice(0, 5).split(":").map(Number);
-            const nextMinute = hour * 60 + minute + 1;
-            return nextMinute >= 24 * 60
-                ? undefined
-                : `${String(Math.floor(nextMinute / 60)).padStart(2, "0")}:${String(nextMinute % 60).padStart(2, "0")}`;
-        })()
-        : formData.eventStartTime ? getMinimumEventEndTime(formData.eventStartTime) : undefined;
     const handleFormChange = (event: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
         setFormData((current) => ({ ...current, [event.target.name]: event.target.value }));
         clearFeedback();
@@ -125,6 +114,12 @@ export const UpdateEventCard = ({ event, isDisabled, onUpdated, setShowNotificat
             setErrorMessage("The event must last at least 1 hour, and its end time must be later than its start time.");
             return;
         }
+        const lateTime = formData.lateTime ?? formData.eventStartTime;
+        if ((scheduleChanged || lateTime !== event.lateTime) && formData.eventStartTime && lateTime && formData.eventEndTime
+            && !isValidLateTime(formData.eventStartTime, lateTime, formData.eventEndTime)) {
+            setErrorMessage("Late Time must be at or after the start time and before the end time.");
+            return;
+        }
         if (ongoing && endTimeChanged && event.eventEndTime
             && formData.eventEndTime && formData.eventEndTime.slice(0, 5) <= event.eventEndTime.slice(0, 5)) {
             setErrorMessage("An ongoing event's end time can only be extended.");
@@ -148,6 +143,7 @@ export const UpdateEventCard = ({ event, isDisabled, onUpdated, setShowNotificat
                     eventLocation: formData.eventLocation?.trim(),
                 } : {}),
                 ...(canEditEndTime && endTimeChanged ? { eventEndTime: formData.eventEndTime } : {}),
+                ...(lateTime !== event.lateTime ? { lateTime } : {}),
             };
             const updatedEvent = await update(updateData);
             onUpdated(updatedEvent);
@@ -204,22 +200,30 @@ export const UpdateEventCard = ({ event, isDisabled, onUpdated, setShowNotificat
                                     <label htmlFor="eventDate" className="block text-sm font-medium text-slate-800">Event Date</label>
                                     <input id="eventDate" name="eventDate" type="date" disabled={!canEditSchedule} min={event.eventDate && event.eventDate < getManilaDate() ? event.eventDate : getManilaDate()} value={formData.eventDate ?? ""} onChange={handleFormChange} className="mt-1 w-full rounded-md border border-gray-300 px-3 py-2.5 text-sm disabled:bg-slate-100" />
                                 </div>
-                                <div>
-                                    <label htmlFor="eventStartTime" className="block text-sm font-medium text-slate-800">Start Time (Philippine time)</label>
-                                    <input id="eventStartTime" name="eventStartTime" type="time" disabled={!canEditSchedule} min={minTime} value={formData.eventStartTime?.slice(0, 5) ?? ""} onChange={handleFormChange} className="mt-1 w-full rounded-md border border-gray-300 px-3 py-2.5 text-sm disabled:bg-slate-100" />
-                                </div>
+                                <TimeInput12Hour id="eventStartTime" label="Start Time (PHT)" disabled={!canEditSchedule} value={formData.eventStartTime?.slice(0, 5) ?? ""} onChange={(value) => setFormData((current) => ({ ...current, eventStartTime: value }))} />
                             </>
                         )}
                         {canEditEndTime && (
                             <div>
-                                <label htmlFor="eventEndTime" className="block text-sm font-medium text-slate-800">End Time (Philippine time)</label>
-                                <input id="eventEndTime" name="eventEndTime" type="time" min={minimumEndTime} value={formData.eventEndTime?.slice(0, 5) ?? ""} onChange={handleFormChange} className="mt-1 w-full rounded-md border border-gray-300 px-3 py-2.5 text-sm" />
+                                <TimeInput12Hour id="eventEndTime" label="End Time (PHT)" value={formData.eventEndTime?.slice(0, 5) ?? ""} onChange={(value) => setFormData((current) => ({ ...current, eventEndTime: value }))} />
                                 {ongoing && <p className="mt-1 text-xs text-slate-500">Choose a later end time to extend this event.</p>}
                             </div>
                         )}
+                        {canEditEndTime && (
+                            <TimeInput12Hour id="lateTime" label="Late Time (PHT)" value={formData.lateTime?.slice(0, 5) ?? formData.eventStartTime?.slice(0, 5) ?? ""} onChange={(value) => setFormData((current) => ({ ...current, lateTime: value }))} />
+                        )}
                     </div>
                     <Input label="Event Description" type="textarea" id="eventDescription" placeholder="Event description (optional)" name="eventDescription" value={formData.eventDescription ?? ""} onChange={handleFormChange} isRequired={false} className={descriptionClassName} />
-                    <OfficerAssignmentPicker selectedIds={officerIds} onChange={setOfficerIds} disabled={Boolean(event.isArchived)} />
+                    <OfficerAssignmentPicker
+                        selectedIds={officerIds}
+                        onChange={setOfficerIds}
+                        disabled={Boolean(event.isArchived)}
+                        eventId={event.id}
+                        eventDate={formData.eventDate ?? ""}
+                        eventStartTime={formData.eventStartTime?.slice(0, 5) ?? ""}
+                        eventEndTime={formData.eventEndTime?.slice(0, 5) ?? ""}
+                        selectedOfficers={assignedOfficers}
+                    />
                     <div className="flex justify-between gap-3 pt-2">
                         <button type="button" onClick={onClose} disabled={isBusy} className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50">Cancel</button>
                         <button type="submit" disabled={isBusy || !assignmentsLoaded} className="rounded-lg bg-blue-900 px-5 py-2 text-sm font-semibold text-white hover:bg-blue-800 disabled:cursor-not-allowed disabled:bg-slate-400">

@@ -277,16 +277,12 @@ export const ArchivedEvents = () => {
                     {!showingEventList ? (
                         isLoadingMonths ? (
                             <p className="rounded-xl border border-slate-200 bg-white p-10 text-center text-sm text-slate-500">Loading archived months...</p>
-                        ) : visibleMonths.length === 0 ? (
-                            <p className="rounded-xl border border-slate-200 bg-white p-10 text-center text-sm text-slate-500">
-                                {appliedSearch ? "No months match your search." : "No archived events are available."}
-                            </p>
                         ) : (
                             <ManagementTable
                                 headers={<tr><th className="px-4 py-3">Month</th><th className="px-4 py-3">Archived events</th><th className="px-4 py-3">Actions</th></tr>}
                                 minWidth="min-w-[600px]"
                             >
-                                {visibleMonths.map((month) => (
+                                {visibleMonths.length === 0 ? <tr><td colSpan={3} className="px-4 py-10 text-center text-sm text-slate-500">No records found.</td></tr> : visibleMonths.map((month) => (
                                     <tr key={`${month.year}-${month.month}`} className="align-middle hover:bg-slate-100">
                                         <td className="px-4 py-4 font-semibold text-slate-900">{monthName(month.month, month.year)}</td>
                                         <td className="px-4 py-4 text-slate-700">{month.eventCount} event{month.eventCount === 1 ? "" : "s"}</td>
@@ -301,10 +297,6 @@ export const ArchivedEvents = () => {
                         )
                     ) : (showingSearchResults ? isSearchingEvents : isLoadingEvents) ? (
                         <p className="rounded-xl border border-slate-200 bg-white p-10 text-center text-sm text-slate-500">Loading archived events...</p>
-                    ) : visibleEvents.length === 0 ? (
-                        <p className="rounded-xl border border-slate-200 bg-white p-10 text-center text-sm text-slate-500">
-                            {showingSearchResults ? "No archived events match your search." : "No archived events are available for this month."}
-                        </p>
                     ) : (
                         <ManagementTable
                             minWidth="min-w-[900px]"
@@ -341,7 +333,7 @@ export const ArchivedEvents = () => {
                                     </td>
                                 </tr>
                             )}
-                            {visibleEvents.map((event) => (
+                            {visibleEvents.length === 0 ? <tr><td colSpan={5} className="px-4 py-10 text-center text-sm text-slate-500">No records found.</td></tr> : visibleEvents.map((event) => (
                                 <tr key={event.id} className={`align-middle transition-colors hover:bg-slate-50 ${selectedEventIds.includes(event.id) ? "bg-slate-100" : ""}`}>
                                     <td className="px-4 py-4">
                                         <input aria-label={`Select ${event.eventName}`} type="checkbox" checked={selectedEventIds.includes(event.id)} disabled={isRestoring} onChange={() => toggleEventSelection(event.id)} className="h-4 w-4 rounded border-slate-300 accent-slate-900" />

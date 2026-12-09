@@ -6,6 +6,7 @@ export interface Event {
     eventDate: string;
     eventStartTime: string | null;
     eventEndTime: string | null;
+    lateTime: string | null;
     endedAt: string | null;
     eventLocation: string;
     creator: string;
@@ -14,6 +15,7 @@ export interface Event {
     createdAt: string;
     updatedAt: string;
     officerIds?: string[];
+    attendanceCount?: number;
 }
 export interface CreateEventData {
     eventName: string;
@@ -21,6 +23,7 @@ export interface CreateEventData {
     eventDate: string;
     eventStartTime: string;
     eventEndTime: string;
+    lateTime: string;
     eventLocation: string;
     officerIds?: string[];
 }

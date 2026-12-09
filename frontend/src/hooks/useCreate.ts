@@ -15,7 +15,6 @@ export const useCreate = () => {
     type useMarkAttendanceProps = {
         uuid: string,
         eventId: string,
-        isLate: boolean,
         setError: (message: string) => void
     };   
     
@@ -56,9 +55,9 @@ export const useCreate = () => {
         }
     }
     
-    const useMarkAttendance = async ({uuid, eventId, isLate, setError}: useMarkAttendanceProps) => {
+    const useMarkAttendance = async ({uuid, eventId, setError}: useMarkAttendanceProps) => {
         try {
-            const response = await markStudentPresent(uuid, eventId, isLate);
+            const response = await markStudentPresent(uuid, eventId);
             return response;
         } 
         catch (e) {

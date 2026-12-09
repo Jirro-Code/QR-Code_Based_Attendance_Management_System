@@ -12,6 +12,7 @@ import { Input } from "../components/Input/Input";
 import { SelectionField } from "../components/Input/SelectionField";
 import { ImageCropModal } from "../components/ImageCrop";
 import { NotificationCard } from "../components/cards/NotificationCard";
+import { getSectionsForStrand, isValidStrandSection } from "../utils/studentSections";
 
 type RegistrationKind = "student" | "admin";
 
@@ -174,6 +175,10 @@ const RegistrationFormPage = ({ kind }: { kind: RegistrationKind }) => {
             setError("LRN must be exactly 12 digits.");
             return;
         }
+        if (isStudent && !isValidStrandSection(form.studentStrand, form.studentSection)) {
+            setError("Choose a section that belongs to the selected strand.");
+            return;
+        }
 
         const data = new FormData();
         data.append("completeName", form.completeName.trim());
@@ -315,19 +320,21 @@ const RegistrationFormPage = ({ kind }: { kind: RegistrationKind }) => {
                                         label="Strand"
                                         id="studentStrand"
                                         value={form.studentStrand}
-                                        onChange={(event) => updateForm("studentStrand", event.target.value)}
+                                        onChange={(event) => {
+                                            setForm((current) => ({ ...current, studentStrand: event.target.value, studentSection: "" }));
+                                            setError("");
+                                        }}
                                         placeholder="Select a strand"
                                         options={["ICT", "HRCTO", "GAS", "HUMSS", "ABM", "STEM", "AAD"]}
                                     />
-                                    <Input
+                                    <SelectionField
                                         label="Section"
                                         id="studentSection"
-                                        type="text"
-                                        placeholder="12-12"
-                                        name="studentSection"
+                                        placeholder={form.studentStrand ? "Select a section" : "Select a strand first"}
                                         value={form.studentSection}
-                                        onChange={handleTextChange("studentSection")}
-                                        error={fieldError("section")}
+                                        onChange={(event) => updateForm("studentSection", event.target.value)}
+                                        options={getSectionsForStrand(form.studentStrand)}
+                                        disabled={!form.studentStrand}
                                     />
                                 </>
                             ) : (

@@ -19,7 +19,7 @@ export type ApplicationRecord = {
     studentStrand?: string;
     studentSection?: string;
     profilePictureUrl: string | null;
-    idPictureUrl: string;
+    idPictureUrl: string | null;
     status: ApplicationStatus;
     rejectionReason: string | null;
     reviewedAt: string | null;

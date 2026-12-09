@@ -30,18 +30,28 @@ export const OfficerDashboard = () => {
 
     useEffect(() => {
         let current = true;
-        getOfficerSelf()
-            .then(({ officer: account, events: assignedEvents }) => {
+        const refresh = async () => {
+            try {
+                const { officer: account, events: ongoingEvents } = await getOfficerSelf();
                 if (!current) return;
                 setOfficer(account);
-                setEvents(assignedEvents);
-                setSelectedEventId((previous) => previous || assignedEvents[0]?.id || "");
-            })
-            .catch((cause: unknown) => {
+                setEvents(ongoingEvents);
+                setSelectedEventId((previous) => ongoingEvents.some((event) => event.id === previous)
+                    ? previous
+                    : ongoingEvents[0]?.id ?? "");
+                setError("");
+            } catch (cause) {
                 if (current) setError(cause instanceof Error ? cause.message : "Unable to load officer dashboard.");
-            })
-            .finally(() => { if (current) setIsLoading(false); });
-        return () => { current = false; };
+            } finally {
+                if (current) setIsLoading(false);
+            }
+        };
+        void refresh();
+        const timer = window.setInterval(() => void refresh(), 30_000);
+        return () => {
+            current = false;
+            window.clearInterval(timer);
+        };
     }, []);
 
     const selectedEvent = useMemo(() => events.find((event) => event.id === selectedEventId), [events, selectedEventId]);
@@ -109,8 +119,8 @@ export const OfficerDashboard = () => {
                     <section className="mt-6 rounded-xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-600">There are no events currently available to your account.</section>
                 ) : (
                     <div className="mt-6 grid gap-6 lg:grid-cols-[320px_1fr]">
-                        <section className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-                            <h2 className="mb-3 text-sm font-semibold uppercase tracking-wide text-slate-500">Assigned events</h2>
+                        <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+                            <h2 className="mb-3 text-sm font-semibold uppercase tracking-wide text-slate-500">Ongoing assigned events</h2>
                             <div className="space-y-2">
                                 {events.map((event) => <button key={event.id} onClick={() => setSelectedEventId(event.id)} className={`w-full rounded-lg border p-3 text-left transition ${selectedEventId === event.id ? "border-blue-300 bg-blue-50" : "border-slate-200 hover:bg-slate-50"}`}>
                                     <span className="flex items-start gap-2"><CalendarDays size={18} className="mt-0.5 shrink-0 text-blue-800" /><span className="min-w-0">
@@ -121,7 +131,7 @@ export const OfficerDashboard = () => {
                                 </button>)}
                             </div>
                         </section>
-                        {selectedEvent && <section className="min-w-0 rounded-xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
+                        {selectedEvent && <section className="min-w-0 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
                             <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
                                 <div className="min-w-0">
                                     <p className="text-xs font-semibold uppercase tracking-wide text-blue-800">Selected event</p>

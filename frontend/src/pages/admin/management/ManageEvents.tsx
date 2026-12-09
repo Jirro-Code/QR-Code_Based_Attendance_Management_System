@@ -15,8 +15,9 @@ import { useEventManagement } from "../../../hooks/useEventManagement";
 import { getAllArchivedEventWithAttendance, getAllEventWithAttendance } from "../../../services/attendance";
 import { ApiError } from "../../../services/error";
 import type { Event, EventLocation, EventMonth } from "../../../services/events";
-import { isEventOngoing } from "../../../utils/eventSchedule";
+import { formatPhtTime, getEventStatus } from "../../../utils/eventSchedule";
 import { Navbar } from "../../../components/Navbar";
+import { useEventStatusClock } from "../../../hooks/useEventStatusClock";
 
 type EventSort = "date" | "name" | "location";
 
@@ -37,6 +38,7 @@ const formatEventDate = (date: string) => {
 };
 
 export const ManageEvents = () => {
+    const now = useEventStatusClock();
     const navigate = useNavigate();
     const {
         error,
@@ -343,16 +345,12 @@ export const ManageEvents = () => {
                     {!showingEventList ? (
                         isLoadingMonths ? (
                             <p className="rounded-xl border border-slate-200 bg-white p-10 text-center text-sm text-slate-500">Loading available months...</p>
-                        ) : months.length === 0 ? (
-                            <p className="rounded-xl border border-slate-200 bg-white p-10 text-center text-sm text-slate-500">
-                                {appliedSearch ? "No months match your search." : "No scheduled events are available."}
-                            </p>
                         ) : (
                             <ManagementTable
                                 headers={<tr><th className="px-4 py-3">Month</th><th className="px-4 py-3">Events</th><th className="px-4 py-3">Actions</th></tr>}
                                 minWidth="min-w-[600px]"
                             >
-                                {months.map((month) => (
+                                {months.length === 0 ? <tr><td colSpan={3} className="px-4 py-10 text-center text-sm text-slate-500">No records found.</td></tr> : months.map((month) => (
                                     <tr key={`${month.year}-${month.month}`} className="align-middle hover:bg-slate-100">
                                         <td className="px-4 py-4 font-semibold text-slate-900">{monthName(month.month, month.year)}</td>
                                         <td className="px-4 py-4 text-slate-700">{month.eventCount} event{month.eventCount === 1 ? "" : "s"}</td>
@@ -383,8 +381,6 @@ export const ManageEvents = () => {
                             )}
                             {(showingSearchResults ? isSearchingEvents : isLoadingEvents) ? (
                                 <p className="p-10 text-center text-sm text-slate-500">Loading events...</p>
-                            ) : visibleEvents.length === 0 ? (
-                                <p className="p-10 text-center text-sm text-slate-500">{showingSearchResults ? "No events match your search." : "No events are scheduled for this month."}</p>
                             ) : (
                                 <ManagementTable
                                     minWidth="min-w-[900px]"
@@ -400,7 +396,7 @@ export const ManageEvents = () => {
                                         </tr>
                                     }
                                 >
-                                            {visibleEvents.map((event) => (
+                                            {visibleEvents.length === 0 ? <tr><td colSpan={5} className="px-4 py-10 text-center text-sm text-slate-500">No records found.</td></tr> : visibleEvents.map((event) => (
                                                 <tr
                                                     key={event.id}
                                                     tabIndex={0}
@@ -429,11 +425,10 @@ export const ManageEvents = () => {
                                                     <td className="px-4 py-4 text-slate-700">
                                                         {formatEventDate(event.eventDate)}{" "}
                                                         <span className="whitespace-nowrap text-slate-500">
-                                                            {event.eventStartTime?.slice(0, 5) ?? "Time not set"}
-                                                            {event.eventEndTime ? `–${event.eventEndTime.slice(0, 5)} PHT` : ""}
+                                                            {formatPhtTime(event.eventStartTime)}
+                                                            {event.eventEndTime ? `–${formatPhtTime(event.eventEndTime)} PHT` : ""}
                                                         </span>
-                                                        {isEventOngoing(event) && <span className="ml-2 inline-flex rounded-full bg-emerald-100 px-2 py-0.5 text-xs font-medium text-emerald-800">Ongoing</span>}
-                                                        {event.endedAt && <span className="ml-2 inline-flex rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-800">Ended early</span>}
+                                                        <span className={`ml-2 inline-flex rounded-full px-2 py-0.5 text-xs font-medium ${getEventStatus(event, now) === "Ongoing" ? "bg-emerald-100 text-emerald-800" : getEventStatus(event, now) === "Upcoming" ? "bg-blue-100 text-blue-800" : "bg-slate-100 text-slate-700"}`}>{event.endedAt ? "Completed early" : getEventStatus(event, now)}</span>
                                                     </td>
                                                     <td className="px-4 py-4 text-slate-700">{event.eventLocation}</td>
                                                     <td className="px-4 py-4">

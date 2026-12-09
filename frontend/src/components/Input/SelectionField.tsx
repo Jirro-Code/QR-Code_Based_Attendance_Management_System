@@ -8,10 +8,11 @@ type SelectionFieldProps = {
     className?: string;
     placeholder?: string;
     isRequired?: boolean;
+    disabled?: boolean;
 };
 
 
-export const SelectionField = ({ label, id, options, value, onChangeValue, onChange, placeholder = "Select an option", isRequired, className }: SelectionFieldProps) => {
+export const SelectionField = ({ label, id, options, value, onChangeValue, onChange, placeholder = "Select an option", isRequired, className, disabled = false }: SelectionFieldProps) => {
     let selectionClassName;
     className ? (selectionClassName = className) : (selectionClassName = `mt-1 block w-full border border-gray-300 rounded-md shadow-sm py-2 px-3 focus:outline-none focus:ring-slate-400 focus:border-slate-400 text-gray-500`);
     
@@ -24,10 +25,10 @@ export const SelectionField = ({ label, id, options, value, onChangeValue, onCha
                     </label>
                 )
             }
-            <select id={id} name={id} value={value} onChange={(e) => {
+            <select id={id} name={id} value={value} disabled={disabled} onChange={(e) => {
                 onChange?.(e);
                 onChangeValue?.(e.target.value);
-            }} required={isRequired ?? true} className={selectionClassName}>
+            }} required={isRequired ?? true} className={`${selectionClassName} disabled:bg-gray-100 disabled:text-gray-400`}>
                 <option value="" disabled hidden>{placeholder}</option>
                 <option className="text-gray-400" value="">Default</option>
                 {options.map((option, index) => (

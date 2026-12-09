@@ -159,10 +159,10 @@ export const verifyCurrentPassword = async (currentPassword: string) => {
     return response.json();
 }
 
-export const updateUserPassword = async (email: string, newPassword: string) => {
+export const updateUserPassword = async (email: string, newPassword: string, role: "user" | "admin" | "officer") => {
     const response = await apiFetch(`/users/update-password/${email}`, {
         method: "PATCH",
-        body: JSON.stringify({ password: newPassword }),
+        body: JSON.stringify({ password: newPassword, role }),
     });
     return response.json();
 }

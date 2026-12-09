@@ -17,6 +17,7 @@ export interface OfficerEvent {
     eventDate: string;
     eventStartTime: string;
     eventEndTime: string;
+    lateTime: string;
     eventLocation: string;
     accessStartsAt?: string;
     accessEndsAt?: string;
@@ -50,10 +51,10 @@ export interface OfficerFormData {
     password?: string;
 }
 
-export const loginOfficer = async (email: string, password: string) => {
+export const loginOfficer = async (employeeId: string, password: string) => {
     const response = await apiFetch("/auth/officer/login", {
         method: "POST",
-        body: JSON.stringify({ email, password }),
+        body: JSON.stringify({ employeeId, password }),
     });
     return response.json() as Promise<{ officer: AttendanceOfficer }>;
 };
@@ -75,7 +76,7 @@ export const createOfficer = async (form: OfficerFormData & { password: string }
         method: "POST",
         body: JSON.stringify(form),
     });
-    return response.json() as Promise<{ officer: AttendanceOfficer }>;
+    return response.json() as Promise<{ officer: AttendanceOfficer; notificationStatus: "sent" | "failed"; notificationError?: string }>;
 };
 
 export const updateOfficer = async (id: string, form: OfficerFormData) => {
@@ -104,10 +105,10 @@ export const checkOfficerAttendance = async (eventId: string, userId: string) =>
     return response.json() as Promise<{ canMark: boolean; alreadyMarked: boolean }>;
 };
 
-export const markOfficerAttendance = async (eventId: string, userId: string, isLate: boolean) => {
+export const markOfficerAttendance = async (eventId: string, userId: string) => {
     const response = await apiFetch("/officers/attendance/mark", {
         method: "POST",
-        body: JSON.stringify({ eventId, userId, isLate }),
+        body: JSON.stringify({ eventId, userId }),
     });
     return response.json();
 };
@@ -130,7 +131,18 @@ export const updateEventOfficerAssignments = async (eventId: string, officerIds:
     return response.json() as Promise<{ assignments: Pick<AttendanceOfficer, "id" | "fullName" | "email" | "employeeId">[] }>;
 };
 
-export const searchOfficerCandidates = async (search = "") => {
-    const result = await getOfficerManagementList(false, search);
-    return result.officers;
+export const searchOfficerCandidates = async (
+    search = "",
+    schedule?: { eventId?: string; eventDate: string; eventStartTime: string; eventEndTime: string },
+) => {
+    const params = new URLSearchParams();
+    if (search.trim()) params.set("search", search.trim());
+    if (schedule) {
+        params.set("eventDate", schedule.eventDate);
+        params.set("eventStartTime", schedule.eventStartTime);
+        params.set("eventEndTime", schedule.eventEndTime);
+        if (schedule.eventId) params.set("eventId", schedule.eventId);
+    }
+    const response = await apiFetch(`/officers/management/candidates?${params}`);
+    return (await response.json() as { officers: AttendanceOfficer[] }).officers;
 };

@@ -1,13 +1,14 @@
 import { useState } from "react";
 import { Eye, EyeOff } from "lucide-react";
-import { useLocation } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import icp from "../../assets/icp.png";
 import { useOfficerLogin } from "../../hooks/useOfficerLogin";
 
 export const OfficerLoginPage = () => {
     const location = useLocation();
+    const navigate = useNavigate();
     const { error, isLoading, login } = useOfficerLogin();
-    const [email, setEmail] = useState("");
+    const [employeeId, setEmployeeId] = useState("");
     const [password, setPassword] = useState("");
     const [showPassword, setShowPassword] = useState(false);
     const notice = location.state?.reason === "cookies-disabled"
@@ -18,7 +19,7 @@ export const OfficerLoginPage = () => {
 
     const handleSubmit = (event: React.FormEvent<HTMLFormElement>) => {
         event.preventDefault();
-        void login(email.trim(), password);
+        void login(employeeId.trim(), password);
     };
 
     return (
@@ -35,9 +36,9 @@ export const OfficerLoginPage = () => {
                     {notice && <p role="status" className="mt-4 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">{notice}</p>}
                     {error && <p role="alert" className="mt-4 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">{error}</p>}
                     <form onSubmit={handleSubmit} className="mt-6 space-y-4">
-                        <label className="block text-sm font-medium text-slate-800" htmlFor="officer-email">
-                            Email
-                            <input id="officer-email" type="email" autoComplete="username" required value={email} onChange={(event) => setEmail(event.target.value)} className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2.5 font-normal focus:border-blue-700 focus:outline-none focus:ring-1 focus:ring-blue-700" />
+                        <label className="block text-sm font-medium text-slate-800" htmlFor="officer-employee-id">
+                            Employee ID
+                            <input id="officer-employee-id" type="text" autoComplete="username" placeholder="YYYY-NNNN-ICP" required value={employeeId} onChange={(event) => setEmployeeId(event.target.value.toUpperCase())} className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2.5 font-normal focus:border-blue-700 focus:outline-none focus:ring-1 focus:ring-blue-700" />
                         </label>
                         <label className="relative block text-sm font-medium text-slate-800" htmlFor="officer-password">
                             Password
@@ -49,6 +50,7 @@ export const OfficerLoginPage = () => {
                         <button type="submit" disabled={isLoading} className="w-full rounded-lg bg-blue-900 px-4 py-3 font-semibold text-white hover:bg-blue-800 disabled:cursor-not-allowed disabled:opacity-60">
                             {isLoading ? "Signing in..." : "Sign in"}
                         </button>
+                        <p className="text-center text-sm text-slate-600">Forgot your password? <button type="button" onClick={() => navigate("/forgot-password", { state: { isOfficer: true } })} className="font-medium text-blue-700 hover:underline">Reset it here</button></p>
                     </form>
                 </div>
             </div>

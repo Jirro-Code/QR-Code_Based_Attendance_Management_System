@@ -37,6 +37,44 @@ export const getMinimumEventEndTime = (startTime: string) => {
     return `${String(Math.floor(endMinutes / 60)).padStart(2, "0")}:${String(endMinutes % 60).padStart(2, "0")}`;
 };
 
+export const isValidLateTime = (startTime: string, lateTime: string, endTime: string) => {
+    const toMinutes = (time: string) => {
+        const [hour, minute] = time.slice(0, 5).split(":").map(Number);
+        return hour * 60 + minute;
+    };
+    const start = toMinutes(startTime);
+    const late = toMinutes(lateTime);
+    const end = toMinutes(endTime);
+    return late >= start && late < end;
+};
+
+export const formatPhtTime = (time?: string | null) => {
+    if (!time || !/^(?:[01]\d|2[0-3]):[0-5]\d/.test(time)) return "Not set";
+    const [hour, minute] = time.slice(0, 5).split(":").map(Number);
+    const period = hour >= 12 ? "PM" : "AM";
+    const hour12 = hour % 12 || 12;
+    return `${hour12}:${String(minute).padStart(2, "0")} ${period}`;
+};
+
+export type EventStatus = "Upcoming" | "Ongoing" | "Completed";
+
+export const getEventStatus = (
+    event: {
+        eventDate?: string;
+        eventStartTime?: string | null;
+        eventEndTime?: string | null;
+        endedAt?: string | null;
+        isArchived?: boolean;
+    },
+    now = new Date(),
+): EventStatus => {
+    if (event.isArchived || event.endedAt || !event.eventDate || !event.eventStartTime || !event.eventEndTime) return "Completed";
+    const currentMinute = `${getManilaDate(now)}T${getManilaTime(now)}`;
+    if (currentMinute < `${event.eventDate}T${event.eventStartTime.slice(0, 5)}`) return "Upcoming";
+    if (currentMinute < `${event.eventDate}T${event.eventEndTime.slice(0, 5)}`) return "Ongoing";
+    return "Completed";
+};
+
 export const isEventOngoing = (
     event: {
         eventDate?: string;
@@ -47,10 +85,7 @@ export const isEventOngoing = (
     },
     now = new Date(),
 ) => {
-    if (event.isArchived || event.endedAt || !event.eventDate || !event.eventStartTime || !event.eventEndTime) return false;
-    const currentMinute = `${getManilaDate(now)}T${getManilaTime(now)}`;
-    return `${event.eventDate}T${event.eventStartTime.slice(0, 5)}` <= currentMinute
-        && currentMinute < `${event.eventDate}T${event.eventEndTime.slice(0, 5)}`;
+    return !event.isArchived && getEventStatus(event, now) === "Ongoing";
 };
 
 export const isFutureManilaSchedule = (eventDate: string, eventStartTime: string, now = new Date()) => {

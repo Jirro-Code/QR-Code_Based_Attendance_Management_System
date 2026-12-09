@@ -1,174 +1,83 @@
-import { useEffect, useRef, useState } from "react";
-import { SelectionField } from "../Input/SelectionField.tsx";
-import { Input } from "../Input/Input.tsx";
-import { useScrollFunctions } from "../../hooks/useScrollFunctions.ts";
+import { useState } from "react";
+import { getSectionsForStrand } from "../../utils/studentSections";
 
-type FilterOptionsProps = {
+type AttendanceFilterProps = {
     onClose: () => void;
-    onApplyFilters: (
-        sortAlphabetical: "A-Z" | "Z-A" | null,
-        month: string | null,
-        year: string | null,
-        strand: string | null,
-        bySection: string | null,
-        byTime: "latest" | "earliest" | null
-    ) => void;
-    selectedOrder: "A-Z" | "Z-A" | null;
-    setSelectedOrder: React.Dispatch<React.SetStateAction<"A-Z" | "Z-A" | null>>;
-    selectedMonth: string | null;
-    setSelectedMonth: React.Dispatch<React.SetStateAction<string | null>>;
-    selectedYear: string | null;
-    setSelectedYear: React.Dispatch<React.SetStateAction<string | null>>;
-    selectedStrand: string | null;
-    setSelectedStrand: React.Dispatch<React.SetStateAction<string | null>>;
-    selectedBySection: string | null;
-    setSelectedBySection: React.Dispatch<React.SetStateAction<string | null>>;
-    selectedByTime: "latest" | "earliest" | null;
-    setSelectedByTime: React.Dispatch<React.SetStateAction<"latest" | "earliest" | null>>;
+    selectedStrands: string[];
+    selectedSections: string[];
+    onApply: (strands: string[], sections: string[]) => void;
 };
 
-const COLLAPSED_VH = 48;
-const EXPANDED_VH = 92;
-const CLOSE_THRESHOLD_VH = 28;
+const strands = ["ICT", "HRCTO", "GAS", "AAD", "HUMSS", "ABM", "STEM"];
 
-export const AttendanceFilterOptions = ({
-        onClose,
-        onApplyFilters,
-        selectedOrder,
-        setSelectedOrder,
-        selectedMonth,
-        setSelectedMonth,
-        selectedYear,
-        setSelectedYear,
-        selectedStrand,
-        setSelectedStrand,
-        selectedBySection,
-        setSelectedBySection,
-        selectedByTime,
-        setSelectedByTime,
-    }: FilterOptionsProps) => {
-    
-    const { useDisableScroll } = useScrollFunctions();
-    useDisableScroll();
-    const [heightVh, setHeightVh] = useState<number>(COLLAPSED_VH);
-    const [isDragging, setIsDragging] = useState<boolean>(false);
-    const [isVisible, setIsVisible] = useState<boolean>(false);
-    
-    const dragStartY = useRef<number>(0);
-    const dragStartHeight = useRef<number>(COLLAPSED_VH);
-    
-    useEffect(() => {
-        requestAnimationFrame(() => setIsVisible(true));
-    }, []);
-    
-    const handleClose = () => {
-        setIsVisible(false);
-        setTimeout(onClose, 200);
+export const AttendanceFilterOptions = ({ onClose, selectedStrands, selectedSections, onApply }: AttendanceFilterProps) => {
+    const [draftStrands, setDraftStrands] = useState(selectedStrands);
+    const [draftSections, setDraftSections] = useState(selectedSections);
+    const toggleStrand = (strand: string) => {
+        const next = draftStrands.includes(strand)
+            ? draftStrands.filter((value) => value !== strand)
+            : [...draftStrands, strand];
+        setDraftStrands(next);
+        const prefixes = new Set(next.map((value) => `${value}|`));
+        setDraftSections((current) => current.filter((section) => [...prefixes].some((prefix) => section.startsWith(prefix))));
     };
-    
-    const handleApply = () => {
-        onApplyFilters(selectedOrder, selectedMonth, selectedYear, selectedStrand, selectedBySection, selectedByTime);
-        handleClose();
+
+    const toggleSection = (section: string) => setDraftSections((current) =>
+        current.includes(section) ? current.filter((value) => value !== section) : [...current, section]);
+
+    const clear = () => {
+        setDraftStrands([]);
+        setDraftSections([]);
+        onApply([], []);
+        onClose();
     };
-    
-    const handlePointerDown = (e: React.PointerEvent) => {
-        setIsDragging(true);
-        dragStartY.current = e.clientY;
-        dragStartHeight.current = heightVh;
-        (e.target as HTMLElement).setPointerCapture(e.pointerId);
-    };
-    
-    const handlePointerMove = (e: React.PointerEvent) => {
-        if (!isDragging) return;
-        const deltaPx = dragStartY.current - e.clientY;
-        const deltaVh = (deltaPx / window.innerHeight) * 100;
-        const newHeight = Math.min(EXPANDED_VH, Math.max(15, dragStartHeight.current + deltaVh));
-        setHeightVh(newHeight);
-    };
-    
-    const handlePointerUp = () => {
-        if (!isDragging) return;
-        setIsDragging(false);
-        
-        if (heightVh < CLOSE_THRESHOLD_VH) {
-            handleClose();
-            return;
-        }
-        
-        const midpoint = (COLLAPSED_VH + EXPANDED_VH) / 2;
-        setHeightVh(heightVh >= midpoint ? EXPANDED_VH : COLLAPSED_VH);
-    };
-    
-    const toggleButtonClass = (active: boolean) =>
-        `px-3.5 py-2 rounded-xl text-[13px] font-semibold transition-colors duration-200 ${
-            active
-                ? "border border-blue-700 text-blue-700 shadow-sm"
-                : "bg-slate-100 text-slate-600 hover:bg-slate-200"
-        }`;
-    
-    const years = new Array(5).fill(0).map((_, index) => (2026 + index).toString());
-    
+
     return (
-        <div
-            className={`fixed inset-0 z-120 flex justify-center transition-colors duration-200 ${
-                isVisible ? "bg-black/30" : "bg-black/0"
-            }`}
-            onClick={handleClose}
-        >
-            <div
-                onClick={(e) => e.stopPropagation()}
-                onPointerDown={handlePointerDown}
-                onPointerMove={handlePointerMove}
-                onPointerUp={handlePointerUp}
-                className="relative mt-auto w-full max-w-200 overflow-hidden rounded-t-2xl bg-white shadow-xl"
-                style={{
-                    height: `${heightVh}vh`,
-                    transform: isVisible ? "translateY(0)" : "translateY(100%)",
-                    transition: isDragging ? "none" : "height 0.25s ease, transform 0.25s ease",
-                    touchAction: "none",
-                }}
-            >
-                
-                <div className="flex items-center justify-between border-b border-slate-100 px-4 pb-4 mt-3">
-                    <button onClick={handleClose} className="text-sm font-semibold text-slate-500 hover:text-slate-700">
-                        Close
-                    </button>
-                    <h2 className="text-base font-bold text-slate-900">Filter Options</h2>
-                    <button onClick={handleApply} className="text-sm font-semibold text-blue-700 hover:text-blue-900">
-                        Apply
-                    </button>
+        <div className="fixed inset-0 z-120 flex items-center justify-center bg-black/30 p-4" role="presentation" onClick={onClose}>
+            <section role="dialog" aria-modal="true" aria-labelledby="attendance-filter-title" onClick={(event) => event.stopPropagation()} className="max-h-[85vh] w-full max-w-xl overflow-y-auto rounded-2xl border border-slate-200 bg-white p-5 shadow-2xl">
+                <div className="flex items-start justify-between gap-4">
+                    <div>
+                        <h2 id="attendance-filter-title" className="text-lg font-bold text-slate-950">Attendance filters</h2>
+                        <p className="mt-1 text-sm text-slate-600">Choose any combination of strands and their sections.</p>
+                    </div>
+                    <button type="button" onClick={onClose} aria-label="Close filters" className="rounded-md px-2 py-1 text-slate-500 hover:bg-slate-100">×</button>
                 </div>
-                
-                <div className="px-6 py-5">
-                    <div className="mb-8 flex flex-col gap-2">
-                        <h3 className="text-sm font-bold text-slate-900">Sort by</h3>
-                        <div className="flex gap-2">
-                            <button type="button" onClick={() => setSelectedOrder(selectedOrder === "A-Z" ? null : "A-Z")} className={toggleButtonClass(selectedOrder === "A-Z")}>
-                                A-Z
-                            </button>
-                            <button type="button" onClick={() => setSelectedOrder(selectedOrder === "Z-A" ? null : "Z-A")} className={toggleButtonClass(selectedOrder === "Z-A")}>
-                                Z-A
-                            </button>
+                <fieldset className="mt-5">
+                    <legend className="text-sm font-semibold text-slate-800">Strands</legend>
+                    <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-4">
+                        {strands.map((strand) => <label key={strand} className="flex items-center gap-2 rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-700">
+                            <input type="checkbox" checked={draftStrands.includes(strand)} onChange={() => toggleStrand(strand)} className="accent-slate-900" />
+                            {strand}
+                        </label>)}
+                    </div>
+                </fieldset>
+                <fieldset className="mt-5">
+                    <legend className="text-sm font-semibold text-slate-800">Sections</legend>
+                    {draftStrands.length === 0 ? <p className="mt-2 text-sm text-slate-500">Select one or more strands first.</p> : (
+                        <div className="mt-2 max-h-52 space-y-3 overflow-y-auto">
+                            {draftStrands.map((strand) => <div key={strand}>
+                                <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-500">{strand}</h3>
+                                <div className="mt-1 grid grid-cols-2 gap-2 sm:grid-cols-4">
+                                    {getSectionsForStrand(strand).map((section) => {
+                                        const value = `${strand}|${section}`;
+                                        return <label key={value} className="flex items-center gap-2 rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-700">
+                                            <input type="checkbox" checked={draftSections.includes(value)} onChange={() => toggleSection(value)} className="accent-slate-900" />
+                                            {section}
+                                        </label>;
+                                    })}
+                                </div>
+                            </div>)}
                         </div>
-                        <div className="flex gap-2 mb-5">
-                            <button type="button" onClick={() => setSelectedByTime(selectedByTime === "latest" ? null : "latest")} className={toggleButtonClass(selectedByTime === "latest")}>
-                                Latest to earliest
-                            </button>
-                            <button type="button" onClick={() => setSelectedByTime(selectedByTime === "earliest" ? null : "earliest")} className={toggleButtonClass(selectedByTime === "earliest")}>
-                                Earliest to latest
-                            </button>
-                        </div>
-                        
-                        <Input id="section" label="Section" type="text" placeholder="Enter Section" onChange={(e) => setSelectedBySection(e.target.value)} name="section" value={selectedBySection ?? ""}/>
-                        
-                        <SelectionField id="strand" label="Strand" value={selectedStrand ?? ""} onChangeValue={setSelectedStrand} options={["STEM", "ABM", "HUMSS", "GAS", "AAD", "ICT", "HRCTO"]} />
-                        
-                        <SelectionField id="month" label="Month" value={selectedMonth ?? ""} onChangeValue={setSelectedMonth} options={["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"]} />
-                        
-                        <SelectionField id="year" label="Year" value={selectedYear ?? ""} onChangeValue={setSelectedYear} options={years} />
+                    )}
+                </fieldset>
+                <div className="mt-6 flex flex-wrap justify-between gap-2">
+                    <button type="button" onClick={clear} className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50">Clear filters</button>
+                    <div className="flex gap-2">
+                        <button type="button" onClick={onClose} className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50">Cancel</button>
+                        <button type="button" onClick={() => { onApply(draftStrands, draftSections); onClose(); }} className="rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white hover:bg-slate-800">Apply filters</button>
                     </div>
                 </div>
-            </div>
+            </section>
         </div>
     );
 };

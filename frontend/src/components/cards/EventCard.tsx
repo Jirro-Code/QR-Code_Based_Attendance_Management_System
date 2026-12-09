@@ -1,5 +1,6 @@
 import { type Event } from "../../services/events";
 import { Calendar, Clock3, Eye, Archive, ArchiveRestore } from "lucide-react";
+import { formatPhtTime } from "../../utils/eventSchedule";
 
 type EventListCellProps = {
     event: Partial<Event>;
@@ -35,7 +36,7 @@ export const EventCard = ({ event, onArchive, onRestore, onLoadView, isOnArchive
             {event.eventStartTime && (
                 <div className="mt-1 flex items-center gap-1.5 text-sm text-gray-500">
                     <Clock3 className="h-4 w-4 shrink-0" />
-                    <span>{event.eventStartTime.slice(0, 5)}{event.eventEndTime ? `–${event.eventEndTime.slice(0, 5)}` : ""} PHT</span>
+                    <span>{formatPhtTime(event.eventStartTime)}{event.eventEndTime ? `–${formatPhtTime(event.eventEndTime)} PHT` : ""}</span>
                 </div>
             )}
             

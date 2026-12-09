@@ -35,7 +35,7 @@ export const logout = async (path: string) => {
     }
 }
 
-export const forgotPassword = async (email: string, role: "user" | "admin") => {
+export const forgotPassword = async (email: string, role: "user" | "admin" | "officer") => {
     const response = await apiFetch("/auth/forgotPassword", {
         method: "POST",
         body: JSON.stringify({ email, role })
@@ -43,7 +43,7 @@ export const forgotPassword = async (email: string, role: "user" | "admin") => {
     return response.json().catch(() => null);
 }
 
-export const verifyOtp = async (email: string, role: "user" | "admin", otp: string) => {
+export const verifyOtp = async (email: string, role: "user" | "admin" | "officer", otp: string) => {
     const response = await apiFetch("/auth/verifyOtp", {
         method: "POST",
         body: JSON.stringify({ email, role, otp })
@@ -51,7 +51,7 @@ export const verifyOtp = async (email: string, role: "user" | "admin", otp: stri
     return response.json().catch(() => null);
 }
 
-export const getOtpStatus = async (email: string, role: "user" | "admin") => {
+export const getOtpStatus = async (email: string, role: "user" | "admin" | "officer") => {
     const response = await apiFetch(`/auth/otpStatus?email=${encodeURIComponent(email)}&role=${role}`, {
         method: "GET"
     });

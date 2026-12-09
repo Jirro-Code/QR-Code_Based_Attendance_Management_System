@@ -1,32 +1,44 @@
 import { type Event } from "../../../services/events.ts";
-import { type Attendance } from "../../../services/attendance.ts";
+import { getAttendanceByEventId, type Attendance } from "../../../services/attendance.ts";
 import { AttendanceListCell } from "../../ListCells/AttendanceListCell.tsx";
 import { NotificationCard } from "./../NotificationCard.tsx";
-import { useView } from "../../../hooks/useView.ts";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useScrollFunctions } from "../../../hooks/useScrollFunctions.ts";
 import { CancelButton } from "../../Button.tsx";
+import { AttendanceBulkActionCard } from "../AttendanceBulkActionCard.tsx";
+import { Copy, FileDown } from "lucide-react";
+import { useAttendanceExport } from "../../../hooks/useAttendanceExport.ts";
+import { matchesAttendanceFilters } from "../../../utils/attendanceFilters.ts";
+import { ApiError } from "../../../services/error.ts";
 
 type AttendanceCardProps = {
-    event: Event;
-    strand: string | null;
-    section: string | null;
+    event: Partial<Event> & Pick<Event, "id" | "eventName" | "eventDate">;
+    selectedStrands?: string[];
+    selectedSections?: string[];
+    strand?: string | null;
+    section?: string | null;
     isOnArchive: boolean;
     onComplete: () => void;
     onClose: () => void;
 };
 
-export const AttendanceCard = ({ event, strand, section, isOnArchive, onClose, onComplete }: AttendanceCardProps) => {
+export const AttendanceCard = ({ event, selectedStrands = [], selectedSections = [], strand, section, isOnArchive, onClose, onComplete }: AttendanceCardProps) => {
+    const strands = useMemo(() => selectedStrands.length ? selectedStrands : strand ? [strand] : [], [selectedStrands, strand]);
+    const sections = useMemo(() => selectedSections.length ? selectedSections : section && strand ? [`${strand}|${section}`] : [], [selectedSections, section, strand]);
     const { useDisableScroll } = useScrollFunctions();
     useDisableScroll();
-    const { useViewAttendanceByEventId } = useView();
     const [attendanceArray, setAttendanceArray] = useState<Attendance[]>([]);
-    const [error, setError] = useState<string>("");
+    const [loadError, setLoadError] = useState<{ eventId: string; message: string } | null>(null);
     const [showNotification, setShowNotification] = useState<boolean>(false);
     const [notificationMessage, setNotificationMessage] = useState<{ title: string; message: string }>({
         title: "",
         message: ""
     });
+    const [selectedIds, setSelectedIds] = useState<string[]>([]);
+    const [bulkAction, setBulkAction] = useState<"archive" | "edit" | null>(null);
+    const [showExportMenu, setShowExportMenu] = useState(false);
+    const attendanceExport = useAttendanceExport();
+    const error = loadError?.eventId === event.id ? loadError.message : "";
     
     const formatDate = (dateString: string) => {
         return new Date(dateString).toLocaleDateString("en-US", {
@@ -40,17 +52,22 @@ export const AttendanceCard = ({ event, strand, section, isOnArchive, onClose, o
         [...data].sort((a, b) => new Date(a.attendedAt).getTime() - new Date(b.attendedAt).getTime());
     
     useEffect(() => {
-        useViewAttendanceByEventId(event.id, setError).then((data) => {
-            if (strand) {
-                data = data.filter((attendance) => attendance.strand === strand);
-            }
-            if (section) {
-                data = data.filter((attendance) => attendance.section === section);
-            }
-            setAttendanceArray(sortByAttendedAt(data));
-        });
-        
-    }, [event.id, strand, setError]);
+        let current = true;
+        getAttendanceByEventId(event.id)
+            .then(({ attendance: records }: { attendance: Attendance[] }) => {
+                if (current) setAttendanceArray(sortByAttendedAt(records));
+            })
+            .catch((cause: unknown) => {
+                if (!current) return;
+                setAttendanceArray([]);
+                if (cause instanceof ApiError && cause.status === 404) return;
+                setLoadError({
+                    eventId: event.id,
+                    message: cause instanceof Error ? cause.message : "Unable to load attendance records.",
+                });
+            });
+        return () => { current = false; };
+    }, [event.id]);
     
     const onUpdatedAttendance = (updated: Attendance) => {
         setAttendanceArray((prev) =>
@@ -61,6 +78,7 @@ export const AttendanceCard = ({ event, strand, section, isOnArchive, onClose, o
     const onArchivedAttendance = (deletedId: string) => {
         onComplete();
         setAttendanceArray((prev) => prev.filter((a) => a.id !== deletedId));
+        setSelectedIds((prev) => prev.filter((id) => id !== deletedId));
     };
     
     const isArchivedRecord = (attendance: Attendance) =>
@@ -68,7 +86,32 @@ export const AttendanceCard = ({ event, strand, section, isOnArchive, onClose, o
     attendance.isArchivedByStudent === true ||
     attendance.isArchivedByEvent === true;
     
-    const atendeesCount = attendanceArray.filter((attendance) => isOnArchive ? isArchivedRecord(attendance) : !isArchivedRecord(attendance));
+    const visibleRecords = useMemo(() => attendanceArray.filter((record) =>
+        (isOnArchive ? isArchivedRecord(record) : !isArchivedRecord(record))
+        && matchesAttendanceFilters(record, strands, sections)), [attendanceArray, isOnArchive, sections, strands]);
+    const eligibleRecords = visibleRecords.filter((record) => !isArchivedRecord(record));
+    const toggleSelection = (id: string) => setSelectedIds((current) => current.includes(id) ? current.filter((value) => value !== id) : [...current, id]);
+    const exportEvent = {
+        eventName: event.eventName,
+        eventLocation: event.eventLocation,
+        eventDate: event.eventDate,
+        eventStartTime: event.eventStartTime,
+        eventEndTime: event.eventEndTime,
+    };
+    const applyBulkAction = (action: "archive" | "edit", isLate?: boolean) => {
+        if (action === "archive") {
+            const ids = new Set(selectedIds);
+            setAttendanceArray((current) => current.filter((record) => !ids.has(record.id)));
+            setNotificationMessage({ title: "Attendance archived", message: `${ids.size} attendance record(s) were archived.` });
+        } else if (isLate !== undefined) {
+            setAttendanceArray((current) => current.map((record) => selectedIds.includes(record.id) ? { ...record, isLate } : record));
+            setNotificationMessage({ title: "Attendance updated", message: `${selectedIds.length} attendance record(s) were updated.` });
+        }
+        onComplete();
+        setSelectedIds([]);
+        setBulkAction(null);
+        setShowNotification(true);
+    };
     
     const color = isOnArchive ? "gray-500" : "blue-800";
     return (
@@ -85,17 +128,39 @@ export const AttendanceCard = ({ event, strand, section, isOnArchive, onClose, o
                     </h1>
                     
                     <div className="w-full flex justify-between items-center">
-                        <h4 className="text-white/90 text-sm">{atendeesCount.length} Attendees</h4>
-                        {strand ? (<h4 className="text-white/90 text-sm">{strand}</h4>) : <p></p>}
-                        {section ? (<h4 className="text-white/90 text-sm">{section}</h4>) : <p></p>}
+                        <h4 className="text-white/90 text-sm">{visibleRecords.length} Attendees</h4>
+                        {strands.length ? (<h4 className="text-white/90 text-sm">{strands.join(", ")}</h4>) : <p></p>}
+                        {sections.length ? (<h4 className="text-white/90 text-sm">{sections.length} section(s)</h4>) : <p></p>}
                         <h4 className="text-white/90 text-sm">{formatDate(event.eventDate)}</h4>
                     </div>
                     {error && (<p className="text-red-700 px-2 py-1 text-sm w-fit mt-1">{error}</p>)}
                 </div>
-                
+                {!isOnArchive && <div className="flex flex-wrap items-center gap-2 border-b border-slate-200 bg-white px-5 py-3">
+                    <div className="relative">
+                        <button type="button" disabled={visibleRecords.length === 0 || attendanceExport.action !== null} onClick={() => setShowExportMenu((open) => !open)} className="inline-flex items-center gap-2 rounded-md border border-slate-300 px-3 py-1.5 text-xs font-semibold text-slate-700 disabled:cursor-not-allowed disabled:opacity-50">
+                            <FileDown size={14} /> Export / Copy
+                        </button>
+                        {showExportMenu && <div role="menu" className="absolute left-0 top-full z-20 mt-1 min-w-44 rounded-lg border border-slate-200 bg-white p-1 shadow-lg">
+                            <button role="menuitem" type="button" disabled={attendanceExport.action !== null} onClick={() => { setShowExportMenu(false); void attendanceExport.exportPdf(exportEvent, visibleRecords); }} className="block w-full rounded-md px-3 py-2 text-left text-sm hover:bg-slate-50 disabled:opacity-50">Download PDF</button>
+                            <button role="menuitem" type="button" disabled={attendanceExport.action !== null} onClick={() => { setShowExportMenu(false); void attendanceExport.exportExcel(exportEvent, visibleRecords); }} className="block w-full rounded-md px-3 py-2 text-left text-sm hover:bg-slate-50 disabled:opacity-50">Download Excel</button>
+                            <button role="menuitem" type="button" disabled={attendanceExport.action !== null} onClick={() => { setShowExportMenu(false); void attendanceExport.copyRecords(exportEvent, visibleRecords); }} className="flex w-full items-center gap-2 rounded-md px-3 py-2 text-left text-sm hover:bg-slate-50 disabled:opacity-50"><Copy size={14} /> Copy for spreadsheet</button>
+                        </div>}
+                    </div>
+                    {attendanceExport.action && <span role="status" className="text-xs text-slate-500">{attendanceExport.action === "copy" ? "Copying..." : "Preparing export..."}</span>}
+                    {attendanceExport.error && <span role="alert" className="text-xs text-red-700">{attendanceExport.error}</span>}
+                    {attendanceExport.message && <span role="status" className="text-xs text-emerald-700">{attendanceExport.message}</span>}
+                    <button type="button" onClick={() => setSelectedIds(eligibleRecords.map((record) => record.id))} disabled={eligibleRecords.length === 0} className="rounded-md border border-slate-300 px-3 py-1.5 text-xs font-semibold text-slate-700 disabled:opacity-50">Select all eligible</button>
+                    <span className="text-xs text-slate-600">{selectedIds.length} selected</span>
+                    {selectedIds.length > 0 && <>
+                        <button type="button" onClick={() => setSelectedIds([])} className="text-xs font-semibold text-slate-600 underline">Cancel selection</button>
+                        <button type="button" onClick={() => setBulkAction("edit")} className="rounded-md border border-blue-200 px-3 py-1.5 text-xs font-semibold text-blue-800">Edit selected</button>
+                        <button type="button" onClick={() => setBulkAction("archive")} className="rounded-md border border-red-200 px-3 py-1.5 text-xs font-semibold text-red-700">Archive selected</button>
+                    </>}
+                </div>}
                 <div className="scrollable-card bg-gray-50 h-100 overflow-y-auto overflow-x-auto overscroll-contain">
                     
-                    <div className="min-w-160 grid grid-cols-[0.3fr_repeat(7,1fr)] border-b border-gray-200 bg-white sticky top-0 px-5 py-3 text-xs font-semibold text-gray-500 uppercase tracking-wide shadow-sm">
+                    <div className="min-w-180 grid grid-cols-[auto_0.3fr_repeat(7,1fr)] border-b border-gray-200 bg-white sticky top-0 px-5 py-3 text-xs font-semibold text-gray-500 uppercase tracking-wide shadow-sm">
+                        <div></div>
                         <div>#</div>
                         <div>Name</div>
                         <div>Strand</div>
@@ -108,32 +173,19 @@ export const AttendanceCard = ({ event, strand, section, isOnArchive, onClose, o
                     
                     <div className="min-w-160 grid grid-cols-1 divide-y divide-gray-100">
                         {
-                            isOnArchive ? (
-                                attendanceArray.filter(isArchivedRecord).length > 0 ? (
-                                    attendanceArray.filter(isArchivedRecord).map((attendance: Attendance, index: number) => (
+                            visibleRecords.length > 0 ? (
+                                visibleRecords.map((attendance: Attendance, index: number) => (
                                         <AttendanceListCell key={attendance.id} attendance={attendance} number={index + 1}
+                                            isSelected={selectedIds.includes(attendance.id)} onSelectionChange={() => toggleSelection(attendance.id)}
                                             onUpdated={(attendance) => onUpdatedAttendance(attendance)}
-                                            onRestored={(attendanceId) => onArchivedAttendance(attendanceId)}
+                                            onRestored={isOnArchive ? (attendanceId) => onArchivedAttendance(attendanceId) : undefined}
+                                            onArchived={!isOnArchive ? (attendanceId) => onArchivedAttendance(attendanceId) : undefined}
                                             setShowNotification={setShowNotification}
                                             onSetNotif={setNotificationMessage}
                                         />
-                                    ))
-                                ) : (
-                                    <p className="text-center text-gray-400 text-sm py-10">No attendance records found.</p>
-                                )
+                                ))
                             ) : (
-                                attendanceArray.filter((attendance) => !isArchivedRecord(attendance)).length > 0 ? (
-                                    attendanceArray.filter((attendance) => !isArchivedRecord(attendance)).map((attendance: Attendance, index: number) => (
-                                        <AttendanceListCell key={attendance.id} attendance={attendance} number={index + 1}
-                                            onUpdated={(attendance) => onUpdatedAttendance(attendance)}
-                                            onArchived={(attendanceId) => onArchivedAttendance(attendanceId)}
-                                            setShowNotification={setShowNotification}
-                                            onSetNotif={setNotificationMessage}
-                                        />
-                                    ))
-                                ) : (
-                                    <p className="text-center text-gray-400 text-sm py-10">No attendance records found.</p>
-                                )
+                                <p className="text-center text-gray-400 text-sm py-10">No records found.</p>
                             )
                         }
                     </div>
@@ -142,6 +194,7 @@ export const AttendanceCard = ({ event, strand, section, isOnArchive, onClose, o
             </div>
             
             {showNotification && (<NotificationCard title={notificationMessage.title} message={notificationMessage.message} onClose={() => setShowNotification(false)}/>)}
+            {bulkAction && <AttendanceBulkActionCard action={bulkAction} ids={selectedIds} onClose={() => setBulkAction(null)} onComplete={applyBulkAction} />}
         </div>
     );
 }

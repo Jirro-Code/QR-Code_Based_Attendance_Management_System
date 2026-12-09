@@ -3,6 +3,8 @@ import { CancelButton } from "../../Button";
 import { Clock3, SquarePen } from "lucide-react";
 import { useEffect, useState } from "react";
 import { getEventOfficerAssignments } from "../../../services/officers";
+import { formatPhtTime, getEventStatus } from "../../../utils/eventSchedule";
+import { useEventStatusClock } from "../../../hooks/useEventStatusClock";
 
 type ViewEventCardProps = {
     event: Partial<Event>;
@@ -14,6 +16,7 @@ export const ViewEventCard = ({ event, onClose, onUpdate }: ViewEventCardProps) 
 
     const [assignedOfficers, setAssignedOfficers] = useState<string[]>([]);
     const [assignmentError, setAssignmentError] = useState("");
+    const now = useEventStatusClock();
 
     useEffect(() => {
         if (!event.id || !onUpdate) return;
@@ -71,10 +74,12 @@ export const ViewEventCard = ({ event, onClose, onUpdate }: ViewEventCardProps) 
                     <div className="flex justify-between py-2.5 text-sm">
                         <span className="flex items-center gap-1 font-medium text-gray-900"><Clock3 size={15} /> Event time (PHT):</span>
                         <span className="text-gray-700">
-                            {event.eventStartTime?.slice(0, 5) ?? "Not set"}
-                            {event.eventEndTime ? `–${event.eventEndTime.slice(0, 5)}` : ""}
+                            {formatPhtTime(event.eventStartTime)}
+                            {event.eventEndTime ? `–${formatPhtTime(event.eventEndTime)}` : ""}
                         </span>
                     </div>
+                    <div className="flex justify-between py-2.5 text-sm"><span className="font-medium text-gray-900">Status:</span><span className="text-gray-700">{event.endedAt ? "Completed early" : getEventStatus(event, now)}</span></div>
+                    <div className="flex justify-between py-2.5 text-sm"><span className="font-medium text-gray-900">Late Time:</span><span className="text-gray-700">{formatPhtTime(event.lateTime ?? event.eventStartTime)}</span></div>
                     {event.endedAt && <div className="flex justify-between py-2.5 text-sm"><span className="font-medium text-gray-900">Ended early at:</span><span className="text-gray-700">{formatDateTime(event.endedAt)}</span></div>}
                     <div className="flex justify-between py-2.5 text-sm">
                         <span className="font-medium text-gray-900">Location:</span>

@@ -142,7 +142,7 @@ export const useUpdate = () => {
         }
     }
     
-    const useForgotPassword = async (email: string, role: "user" | "admin", setError: React.Dispatch<React.SetStateAction<string>>) => {
+    const useForgotPassword = async (email: string, role: "user" | "admin" | "officer", setError: React.Dispatch<React.SetStateAction<string>>) => {
         try {
             const responseData = await forgotPassword(email, role);
             return responseData;
@@ -173,7 +173,7 @@ export const useUpdate = () => {
         }
     }
     
-    const useVerifyOtp = async (email: string, role: "user" | "admin", otp: string, setError: React.Dispatch<React.SetStateAction<string>>) => {
+    const useVerifyOtp = async (email: string, role: "user" | "admin" | "officer", otp: string, setError: React.Dispatch<React.SetStateAction<string>>) => {
         try {
             const responseData = await verifyOtp(email, role, otp);
             return responseData;
@@ -207,13 +207,13 @@ export const useUpdate = () => {
         }
     }
     
-    const useGetOtpStatus = async (email: string, role: "user" | "admin") => {
+    const useGetOtpStatus = async (email: string, role: "user" | "admin" | "officer") => {
         return await getOtpStatus(email, role);
     }
     
-    const useResetPassword = async (email: string, newPassword: string, setError: React.Dispatch<React.SetStateAction<string>>) => {
+    const useResetPassword = async (email: string, newPassword: string, role: "user" | "admin" | "officer", setError: React.Dispatch<React.SetStateAction<string>>) => {
         try {
-            const responseData = await updateUserPassword(email, newPassword);
+            const responseData = await updateUserPassword(email, newPassword, role);
             return responseData;
         }
         catch (e) {

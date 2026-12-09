@@ -8,6 +8,7 @@ import { SelectionField } from "../../Input/SelectionField.tsx";
 import { CancelButton } from "../../Button.tsx";
 import { ImageCropModal } from "../../../components/ImageCrop.tsx";
 import { ArrowLeftRight, Eye, EyeOff } from "lucide-react";
+import { getSectionsForStrand, isValidStrandSection } from "../../../utils/studentSections";
 
 type UpdateUserCardProps = {
     student: Partial<User>;
@@ -61,7 +62,11 @@ export const UpdateUserCard = ({ student, onUpdated, setShowNotification, onSetN
     
     const handleFormChange = (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => {
         const value = e.target.name === "studentSection" ? e.target.value.replace(/\s+/g, "") : e.target.value;
-        setFormData((current) => ({...current, [e.target.name]: value}));
+        setFormData((current) => ({
+            ...current,
+            [e.target.name]: value,
+            ...(e.target.name === "studentStrand" ? { studentSection: "" } : {}),
+        }));
         setError(""); 
         
         if (e.target.name === "confirmPassword") {
@@ -134,9 +139,10 @@ export const UpdateUserCard = ({ student, onUpdated, setShowNotification, onSetN
             }
             
             const studentSection = data.studentSection?.replace(/\s+/g, "").trim();
-            if (studentSection && !/^12-\d+$/.test(studentSection)) {
+            const studentStrand = data.studentStrand ?? student.studentStrand;
+            if (studentStrand && studentSection && !isValidStrandSection(studentStrand, studentSection)) {
                 useScrollToTopOverflow(updateCardRef);
-                setError("Section must follow the format 12-# (for example, 12-12).");
+                setError("Choose a section that belongs to the selected strand.");
                 return;
             }
             
@@ -230,7 +236,11 @@ export const UpdateUserCard = ({ student, onUpdated, setShowNotification, onSetN
                                     "AAD"
                                 ]}
                             />
-                            <Input label="Section" id="studentSection" type="text" placeholder="Section" onChange={handleFormChange} name="studentSection" value={formData.studentSection ?? ""} isRequired={false} error={error?.includes("Section") ? error : undefined} />
+                            <SelectionField label="Section" id="studentSection" value={formData.studentSection ?? ""} onChange={handleFormChange} isRequired={false}
+                                disabled={!formData.studentStrand}
+                                placeholder={formData.studentStrand ? "Select a section" : "Select a strand first"}
+                                options={getSectionsForStrand(formData.studentStrand ?? "")}
+                            />
                             <div className="relative">
                                 <Input label="Password" id="studentPassword" type={isHidden ? "password" : "text" } placeholder="Password" onChange={handleFormChange} name="password" value={formData.password ?? ""} isRequired={false} error={error?.includes("password") || error?.includes("Passwords") || error?.includes("Password") ? error : undefined} />
                                 <button type="button" onClick={() => setIsHidden(!isHidden)} className="absolute right-3 top-9 text-gray-500 hover:text-gray-600 focus:outline-none bg-none">

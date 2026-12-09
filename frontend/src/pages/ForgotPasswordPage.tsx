@@ -14,8 +14,11 @@ export const ForgotPasswordPage = () => {
     const navigate = useNavigate();
     const location = useLocation();
     const [isAdmin] = useState(!!location.state?.isAdmin);
+    const [isOfficer] = useState(!!location.state?.isOfficer);
     const isFromProfile = !!location.state?.fromProfile;
-    const role = isAdmin ? "admin" : "user";
+    const role = isOfficer ? "officer" : isAdmin ? "admin" : "user";
+    const loginPath = isOfficer ? "/officer-login" : isAdmin ? "/admin-login" : "/student-login";
+    const profilePath = isAdmin ? "/admin-edit" : "/student-change-password";
     const [email, setEmail] = useState(() => location.state?.email ?? "");
     const [isAutoSending, setIsAutoSending] = useState(isFromProfile);
     const [error, setError] = useState("");
@@ -58,6 +61,7 @@ export const ForgotPasswordPage = () => {
                         const status = await useGetOtpStatus(email, role);
                         setResendAvailableAt(status.resendAvailableAt);
                         setLockedUntil(status.lockedUntil ?? status.restrictedUntil ?? null);
+                        if (status.verified) setStep2Completed(true);
                     }
                     catch (sendError) {
                         if (sendError instanceof ApiError && [423, 429].includes(sendError.status)) {
@@ -65,6 +69,7 @@ export const ForgotPasswordPage = () => {
                             setStep1Completed(true);
                             setResendAvailableAt(status.resendAvailableAt);
                             setLockedUntil(status.lockedUntil ?? status.restrictedUntil ?? null);
+                            if (status.verified) setStep2Completed(true);
                             setError("");
                             setIsAutoSending(false);
                             return;
@@ -78,6 +83,7 @@ export const ForgotPasswordPage = () => {
                 setStep1Completed(true);
                 setResendAvailableAt(status.resendAvailableAt);
                 setLockedUntil(status.lockedUntil ?? status.restrictedUntil ?? null);
+                if (status.verified) setStep2Completed(true);
             }
             catch (statusError) {
                 if (statusError instanceof ApiError && [404, 410].includes(statusError.status)) {
@@ -132,6 +138,7 @@ export const ForgotPasswordPage = () => {
                 const status = await useGetOtpStatus(email, role);
                 setResendAvailableAt(status.resendAvailableAt);
                 setLockedUntil(status.lockedUntil ?? status.restrictedUntil ?? null);
+                if (status.verified) setStep2Completed(true);
             } catch (statusError) {
                 if (statusError instanceof ApiError && [404, 410].includes(statusError.status)) {
                     setLockedUntil(null);
@@ -167,6 +174,7 @@ export const ForgotPasswordPage = () => {
                 setStep1Completed(true);
                 setResendAvailableAt(status.resendAvailableAt);
                 setLockedUntil(status.lockedUntil ?? status.restrictedUntil ?? null);
+                if (status.verified) setStep2Completed(true);
                 return;
             }
             catch (statusError) {
@@ -316,16 +324,16 @@ export const ForgotPasswordPage = () => {
                 return;
             }
             
-            const responseData = await useResetPassword( email, password, setError);
+            const responseData = await useResetPassword(email, password, role, setError);
             
             if (responseData?.message === "Password reset successfully") {
                 setStep3Completed(true);
                 
                 if (isFromProfile) {
-                    navigate(isAdmin ? "/admin-edit" : "/student-change-password", { state: { notify: true } });
+                    navigate(profilePath, { state: { notify: true } });
                     return;
                 }
-                navigate(isAdmin ? "/admin-login" : "/student-login", { state: { notify: true } });
+                navigate(loginPath, { state: { notify: true } });
             }
         }
         catch (error) {
@@ -340,7 +348,7 @@ export const ForgotPasswordPage = () => {
         <div className="min-h-screen w-screen flex flex-col items-center justify-between bg-slate-100 px-4 sm:pl-15 sm:pr-15 pt-5 pb-8">
             {isFromProfile ? (
                 <div className="w-screen -mt-5">
-                    <Header title="Forgot Password" path={isAdmin ? "/admin-edit" : "/student-change-password"} />
+                    <Header title="Forgot Password" path={profilePath} />
                 </div>
             ) : (
                 <div className="flex items-center">
@@ -371,9 +379,9 @@ export const ForgotPasswordPage = () => {
                                 {isLoading ? "Sending..." : "Send OTP"}
                             </button>
                             {isFromProfile ? (
-                                <p className="text-center text-sm text-gray-500 mt-4">Back to <button type="button" onClick={() => navigate(isAdmin ? "/admin-edit" : "/student-change-password")} className="text-blue-500 hover:underline">Profile</button></p>
+                                <p className="text-center text-sm text-gray-500 mt-4">Back to <button type="button" onClick={() => navigate(profilePath)} className="text-blue-500 hover:underline">Profile</button></p>
                                 ):(
-                                <p className="text-center text-sm text-gray-500 mt-4">Back to <button type="button" onClick={() => navigate(isAdmin ? "/admin-login" : "/student-login")} className="text-blue-500 hover:underline">Login</button></p>
+                                <p className="text-center text-sm text-gray-500 mt-4">Back to <button type="button" onClick={() => navigate(loginPath)} className="text-blue-500 hover:underline">Login</button></p>
                             )}
                         </form>
                     </div>)
@@ -414,9 +422,9 @@ export const ForgotPasswordPage = () => {
                             <p className="text-sm text-gray-500 text-center">Didn't receive the code? <button type="button" disabled={resendSeconds > 0 || lockSeconds > 0} className="text-blue-500 hover:underline disabled:text-gray-400 disabled:no-underline" onClick={handleResendOtp}>{lockSeconds > 0 ? "Resend unavailable" : resendSeconds > 0 ? `Resend in ${resendSeconds}s` : "Resend"}</button></p>
                             {!isFromProfile && <button type="button" onClick={goBackToEmail} className="text-sm text-blue-500 hover:underline">Back to email</button>}
                             {isFromProfile ? (
-                                <p className="text-center text-sm text-gray-500 mt-4">Back to <button type="button" onClick={() => navigate(isAdmin ? "/admin-edit" : "/student-change-password")} className="text-blue-500 hover:underline">Profile</button></p>
+                                <p className="text-center text-sm text-gray-500 mt-4">Back to <button type="button" onClick={() => navigate(profilePath)} className="text-blue-500 hover:underline">Profile</button></p>
                                 ):(
-                                <p className="text-center text-sm text-gray-500 mt-4">Back to <button type="button" onClick={() => navigate(isAdmin ? "/admin-login" : "/student-login")} className="text-blue-500 hover:underline">Login</button></p>
+                                <p className="text-center text-sm text-gray-500 mt-4">Back to <button type="button" onClick={() => navigate(loginPath)} className="text-blue-500 hover:underline">Login</button></p>
                             )}
                         </form>
                     </div>)
@@ -445,9 +453,9 @@ export const ForgotPasswordPage = () => {
                                 </button>
                                 <button type="button" onClick={goBackToOtp} className="w-full text-sm text-blue-500 hover:underline mt-4">Back to OTP</button>
                                 {isFromProfile ? (
-                                    <p className="text-center text-sm text-gray-500 mt-4">Back to <button type="button" onClick={() => navigate(isAdmin ? "/admin-edit" : "/student-change-password")} className="text-blue-500 hover:underline">Profile</button></p>
+                                    <p className="text-center text-sm text-gray-500 mt-4">Back to <button type="button" onClick={() => navigate(profilePath)} className="text-blue-500 hover:underline">Profile</button></p>
                                     ):(
-                                    <p className="text-center text-sm text-gray-500 mt-4">Back to <button type="button" onClick={() => navigate(isAdmin ? "/admin-login" : "/student-login")} className="text-blue-500 hover:underline">Login</button></p>
+                                    <p className="text-center text-sm text-gray-500 mt-4">Back to <button type="button" onClick={() => navigate(loginPath)} className="text-blue-500 hover:underline">Login</button></p>
                                 )}
                             </form>
                         </div>

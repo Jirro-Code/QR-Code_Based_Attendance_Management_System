@@ -17,7 +17,6 @@ type ScannedStudentCardProps = {
 };
 
 export const ScannedStudentCard = ({ student, profilePicture, setNotificationMessage, setShowNotification, eventId, onClose, mode = "admin", onAttendanceMarked }: ScannedStudentCardProps) => {
-    const [isLate, setIsLate] = useState<boolean>(false);
     const [ loading, setLoading ] = useState<boolean>(false);
     
     
@@ -26,8 +25,8 @@ export const ScannedStudentCard = ({ student, profilePicture, setNotificationMes
         setLoading(true);
         try {
             if (!student?.id || !eventId) return;
-            if (mode === "officer") await markOfficerAttendance(eventId, student.id, isLate);
-            else await markStudentPresent(student.id, eventId, isLate);
+            if (mode === "officer") await markOfficerAttendance(eventId, student.id);
+            else await markStudentPresent(student.id, eventId);
             onAttendanceMarked?.();
             setNotificationMessage({ title: "Attendance Marked", message: "The student has been successfully marked present for this event." });
             setShowNotification(true);
@@ -65,11 +64,6 @@ export const ScannedStudentCard = ({ student, profilePicture, setNotificationMes
                                 <span className="text-gray-400 text-sm">No Photo</span>
                             </div>
                         )}
-                        <div
-                            className={`absolute bottom-1 right-1 w-6 h-6 rounded-full border-2 border-white ${
-                                isLate ? 'bg-red-600' : 'bg-green-600'
-                            }`}
-                        />
                     </div>
                     
                     <div className="w-full flex flex-col divide-y divide-gray-100 border-y border-gray-100">
@@ -89,19 +83,12 @@ export const ScannedStudentCard = ({ student, profilePicture, setNotificationMes
                     
                     
                     <div className="w-full flex flex-col gap-3 pt-1">
-                        <button onClick={() => setIsLate((prev) => !prev)} className={`w-full flex items-center justify-center px-4 py-2.5 rounded-xl border transition-colors ${
-                                isLate
-                                    ? 'bg-red-600 text-white hover:bg-red-700'
-                                    : 'bg-gray-600 text-white hover:bg-gray-700'
-                            }`}>
-                            <span className="text-sm font-medium">Mark as late</span>
-                        </button>
                         <div className="flex justify-between gap-10 mt-5">
                             <button onClick={onClose} className="w-full text-gray-500 py-2 border border-gray-500 hover:bg-gray-50 rounded-xl font-medium text-sm transition-colors" >
                                 Cancel
                             </button>
                             <button onClick={handleMarkPresent} className="w-full border border-blue-800 text-white bg-blue-800 py-2.5 rounded-xl font-medium text-sm hover:border-blue-900 hover:bg-blue-900 transition-colors" disabled={loading}>
-                                {loading ? 'Processing...' : `Mark as ${isLate ? 'Late' : 'Present'}`}
+                                {loading ? 'Processing...' : "Mark attendance"}
                             </button>
                             
                         </div>

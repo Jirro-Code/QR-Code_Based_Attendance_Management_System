@@ -57,11 +57,20 @@ export const useOfficerManagement = (archived: boolean, search: string) => {
         setActionError("");
         setNotice("");
         try {
-            if (officer) await updateOfficer(officer.id, form);
-            else await createOfficer(form as OfficerFormData & { password: string });
+            let notificationFailed = false;
+            if (officer) {
+                await updateOfficer(officer.id, form);
+            } else {
+                const result = await createOfficer(form as OfficerFormData & { password: string });
+                notificationFailed = result.notificationStatus === "failed";
+            }
             const refreshed = await load();
             if (!refreshed) return false;
-            setNotice(officer ? "Attendance officer updated." : "Attendance officer created.");
+            setNotice(officer
+                ? "Attendance officer updated."
+                : notificationFailed
+                    ? "Attendance officer created, but the account notification email could not be delivered."
+                    : "Attendance officer created and notification email sent.");
             return true;
         } catch (cause) {
             setActionError(cause instanceof Error ? cause.message : "Unable to save attendance officer.");
