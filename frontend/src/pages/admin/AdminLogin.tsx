@@ -9,31 +9,36 @@ import icp from "../../assets/icp.png";
 export const AdminLoginPage = () => {
     const navigate = useNavigate();
     const location = useLocation();
-    const [form, setForm] = useState({email: "", password: ""});
+    const [form, setForm] = useState({employeeId: "", password: ""});
     const [error, setError] = useState("");
     const [isLoading, setIsLoading] = useState(false);
     const [isHidden, setIsHidden] = useState(true);
     const reason = location.state?.reason ?? new URLSearchParams(location.search).get("reason");
     const [notify, setNotify] = useState(!!location.state?.notify || reason === "unauthorized" || reason === "cookies-disabled");
-    const { useLoginUser } = useLogin("/admin-dashboard", setError);
+    const { loginUser } = useLogin("/admin-dashboard", setError);
     
     const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-        setForm({...form, [e.target.name]: e.target.value});
+        setForm({...form, [e.target.name]: e.target.name === "employeeId" ? e.target.value.toUpperCase() : e.target.value});
     }
     
     const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
         e.preventDefault();
         setIsLoading(true);
         try{
-            if(form.email.includes("@") === false || form.email.includes(".") === false) {
-                setError("Invalid email format.");
+            const identifier = form.employeeId.trim();
+            if (!identifier) {
+                setError("Employee ID is required.");
+                return;
+            }
+            if (!identifier.includes("@") && !/^\d{4}-\d{4}-ICP$/.test(identifier)) {
+                setError("Employee ID must use YYYY-NNNN-ICP.");
                 return;
             }
             if(form.password.length < 6){
                 setError("Password must be at least 6 characters long.");
                 return;
             }
-            await useLoginUser({role: "admin", email: form.email, password: form.password});
+            await loginUser({role: "admin", employeeId: identifier, password: form.password});
         }
         catch (error) {
             console.error("Error logging in:", error);
@@ -63,7 +68,7 @@ export const AdminLoginPage = () => {
                     
                     <form onSubmit={handleSubmit} className="w-full">
                         <div className="mb-2">
-                            <Input label="Email" id="email" type="email" placeholder="example@gmail.com" onChange={handleChange} name="email" value={form.email} error={error?.includes("User not found") || error?.includes("email") ? error : undefined} />
+                            <Input label="Employee ID" id="employeeId" type="text" placeholder="YYYY-NNNN-ICP" onChange={handleChange} name="employeeId" value={form.employeeId} error={error?.includes("Employee ID") || error?.includes("User not found") || error?.includes("email") ? error : undefined} />
                         </div>
                         
                         <div className="mb-2 relative">

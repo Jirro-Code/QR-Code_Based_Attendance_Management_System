@@ -119,7 +119,7 @@ export const Calendar = ({ isAdmin, isArchived, onClose, refreshEvents }: Calend
                     {i}
                     {eventCount > 0 && (
                         <div className="absolute top-0 right-0 w-7 h-7 max-md:w-5 max-md:h-5 lg:h-10 lg:w-10 xl:h-13 xl:w-13 overflow-hidden rounded-tr-lg pointer-events-none">
-                            <div className={`absolute ${ isArchived ? "border-t-gray-500" : "border-t-blue-700" } top-0 right-0 w-0 h-0 border-t-27 border-l-27 max-md:border-t-19 max-md:border-l-19 lg:border-t-32 lg:border-l-32 xl:border-t-35 xl:border-l-35 border-l-transparent`} />
+                            <div className={`absolute ${ isArchived ? "border-t-gray-500" : "border-t-blue-900" } top-0 right-0 w-0 h-0 border-t-27 border-l-27 max-md:border-t-19 max-md:border-l-19 lg:border-t-32 lg:border-l-32 xl:border-t-35 xl:border-l-35 border-l-transparent`} />
                             <span className={`absolute top-0.5 right-0.5 text-white text-[10px] max-md:text-[9px] lg:text-[12px] xl:text-[14px] font-semibold leading-none`}>
                                 {eventCount > 9 ? "9+" : eventCount}
                             </span>
@@ -156,7 +156,7 @@ export const Calendar = ({ isAdmin, isArchived, onClose, refreshEvents }: Calend
     
     return (
         <div className="flex justify-center flex-col items-center mt-5 mb-5">
-            <div className={`${isArchived ? "bg-gray-500" : "bg-blue-800"} rounded-t-lg shadow-md pt-4 pr-4 pl-4 w-full flex justify-between items-center relative`}>
+            <div className={`${isArchived ? "bg-gray-500" : "bg-blue-900"} rounded-t-lg shadow-md pt-4 pr-4 pl-4 w-full flex justify-between items-center relative`}>
                 <div className="absolute top-4 right-2 flex justify-end">
                     <CancelButton onClose={onClose!} color="white" />
                 </div>

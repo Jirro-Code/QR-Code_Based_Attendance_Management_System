@@ -7,15 +7,16 @@ export type DuplicateCheckFields = {
     username?: string;
     studentId?: string;
     studentLRN?: string;
+    employeeId?: string;
 };
 
 export type ApplicationRecord = {
     id: string;
-    completeName: string;
+    username: string;
     email: string;
-    username?: string;
     studentLRN?: string;
     studentId?: string;
+    employeeId?: string;
     studentStrand?: string;
     studentSection?: string;
     profilePictureUrl: string | null;
@@ -60,6 +61,7 @@ export const checkRegisteredAccountDuplicates = async (
     if (fields.username) query.set("username", fields.username);
     if (fields.studentId) query.set("studentId", fields.studentId);
     if (fields.studentLRN) query.set("studentLRN", fields.studentLRN);
+    if (fields.employeeId) query.set("employeeId", fields.employeeId);
     const response = await apiFetch(`/applications/check-registered-accounts?${query}`);
     return responseJson<{ duplicateFields: string[] }>(response);
 };

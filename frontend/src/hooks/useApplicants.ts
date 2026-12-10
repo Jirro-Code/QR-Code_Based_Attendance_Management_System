@@ -147,11 +147,11 @@ export const useApplicants = (
                             imageCleanupStatus?: string;
                             imageCleanupError?: string;
                         };
-                        if (result.notificationStatus === "failed") warnings.push(`${application.completeName}: ${result.notificationError ?? "email delivery failed"}`);
-                        if (result.imageCleanupStatus === "failed") warnings.push(`${application.completeName}: ${result.imageCleanupError ?? "application image cleanup failed"}`);
+                        if (result.notificationStatus === "failed") warnings.push(`${application.username}: ${result.notificationError ?? "email delivery failed"}`);
+                        if (result.imageCleanupStatus === "failed") warnings.push(`${application.username}: ${result.imageCleanupError ?? "application image cleanup failed"}`);
                     }
                 } catch (cause) {
-                    failures.push(`${application.completeName}: ${cause instanceof Error ? cause.message : "request failed"}`);
+                    failures.push(`${application.username}: ${cause instanceof Error ? cause.message : "request failed"}`);
                 }
             }
             await refresh();

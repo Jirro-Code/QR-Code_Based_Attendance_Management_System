@@ -212,7 +212,7 @@ export const StudentDirectoryPage = ({ archived }: StudentDirectoryPageProps) =>
                         setSearchQuery={setSearchQuery}
                         isOnSearch={Boolean(appliedSearch)}
                         handleClearSearch={handleClearSearch}
-                        placeholder="Search students by name, LRN, or Student ID..."
+                        placeholder="Search students by name, email, LRN, or Student ID..."
                     />
                 </div>
 

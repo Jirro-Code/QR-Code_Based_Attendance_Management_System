@@ -150,16 +150,16 @@ export const OfficerManagementPage = () => {
                     {(formError || error) && <p role="alert" className="mt-4 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">{formError || error}</p>}
                     <form onSubmit={(event) => void handleSave(event)} className="mt-5 space-y-4">
                         <label className="block text-sm font-medium text-slate-800">Full name
-                            <input required minLength={2} maxLength={255} value={form.fullName} onChange={(event) => setForm((value) => ({ ...value, fullName: event.target.value }))} className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2.5 font-normal" />
+                            <input required minLength={2} maxLength={255} value={form.fullName} placeholder="John Doe" onChange={(event) => setForm((value) => ({ ...value, fullName: event.target.value }))} className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2.5 font-normal" />
                         </label>
                         <label className="block text-sm font-medium text-slate-800">Email
-                            <input required type="email" value={form.email} onChange={(event) => setForm((value) => ({ ...value, email: event.target.value }))} className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2.5 font-normal" />
+                            <input required type="email" value={form.email} placeholder="john.doe@example.com" onChange={(event) => setForm((value) => ({ ...value, email: event.target.value }))} className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2.5 font-normal" />
                         </label>
                         <label className="block text-sm font-medium text-slate-800">Employee ID
                             <input required maxLength={13} placeholder="2026-1234-ICP" value={form.employeeId} onChange={(event) => setForm((value) => ({ ...value, employeeId: event.target.value.toUpperCase() }))} className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2.5 font-normal" />
                         </label>
-                        <label className="block text-sm font-medium text-slate-800">{editingOfficer ? "New password (optional)" : "Temporary password"}
-                            <input required={!editingOfficer} minLength={6} type="password" autoComplete="new-password" value={form.password} onChange={(event) => setForm((value) => ({ ...value, password: event.target.value }))} className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2.5 font-normal" />
+                        <label className="block text-sm font-medium text-slate-800">{editingOfficer ? "New password (optional)" : "Password"}
+                            <input required={!editingOfficer} minLength={6} type="password" placeholder="Password" autoComplete="new-password" value={form.password} onChange={(event) => setForm((value) => ({ ...value, password: event.target.value }))} className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2.5 font-normal" />
                         </label>
                         <div className="flex justify-end gap-3 pt-2">
                             <button type="button" onClick={() => setShowForm(false)} disabled={busy} className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700">Cancel</button>

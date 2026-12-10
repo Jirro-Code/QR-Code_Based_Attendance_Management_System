@@ -83,7 +83,7 @@ export const AttendanceHistoryCard = ({ student, onClose }: AttendanceHistoryCar
     
     const years = new Array(5).fill(0).map((_, index) => (2026 + index).toString());
     
-    const color = student.isArchived ? "gray-500" : "blue-800";
+    const color = student.isArchived ? "gray-500" : "blue-900";
     
     const inputClassName = "mt-1 bg-white block w-full border border-gray-300 rounded-md shadow-sm py-1 px-2 text-sm focus:outline-none focus:ring-slate-400 focus:border-slate-400";
     

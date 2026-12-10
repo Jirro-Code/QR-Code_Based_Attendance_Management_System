@@ -23,8 +23,6 @@ export const TimeInput12Hour = ({ id, label, value, onChange, disabled = false }
     const [time, setTime] = useState(() => parseTime(value));
 
     useEffect(() => {
-        // The parent can reset a form after submission or load a different event.
-        // eslint-disable-next-line react-hooks/set-state-in-effect
         setTime(parseTime(value));
     }, [value]);
 
@@ -60,7 +58,6 @@ export const TimeInput12Hour = ({ id, label, value, onChange, disabled = false }
                     <option value="PM">PM</option>
                 </select>
             </div>
-            <p className="mt-1 text-xs text-slate-500">{value ? `${Number(time.hour)}:${time.minute} ${time.period}` : "Choose hour, minute, and AM/PM."}</p>
         </fieldset>
     );
 };

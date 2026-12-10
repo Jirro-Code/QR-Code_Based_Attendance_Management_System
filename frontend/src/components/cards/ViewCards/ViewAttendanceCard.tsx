@@ -113,7 +113,7 @@ export const AttendanceCard = ({ event, selectedStrands = [], selectedSections =
         setShowNotification(true);
     };
     
-    const color = isOnArchive ? "gray-500" : "blue-800";
+    const color = isOnArchive ? "gray-500" : "blue-900";
     return (
         <div onClick={onClose} className="fixed inset-0 flex items-center justify-center bg-black/40 p-3 z-10 backdrop-blur-[2px]">
             <div onClick={(e) => e.stopPropagation()} className="z-100 bg-white w-full max-w-4xl rounded-md overflow-hidden shadow-xl relative">

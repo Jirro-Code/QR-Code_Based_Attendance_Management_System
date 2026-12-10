@@ -1,7 +1,7 @@
 import { apiFetch } from "./http";
 
 export type LoginPayload =
-    | { role: "admin"; email: string; password: string }
+    | { role: "admin"; employeeId: string; password: string }
     | { role: "user"; studentId: string; password: string };
 
 export const login = async (payload: LoginPayload) => {

@@ -15,7 +15,7 @@ export const StudentLoginPage = () => {
     const [error, setError] = useState("");
     const [isLoading, setIsLoading] = useState(false);
     const [isHidden, setIsHidden] = useState(true);
-    const { useLoginUser } = useLogin("/student-dashboard", setError);
+    const { loginUser } = useLogin("/student-dashboard", setError);
     
     const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
         setForm({...form, [e.target.name]: e.target.value});
@@ -33,7 +33,7 @@ export const StudentLoginPage = () => {
                 setError("Password must be at least 6 characters long.");
                 return;
             }
-            await useLoginUser({role: "user", studentId: form.studentId, password: form.password});
+            await loginUser({role: "user", studentId: form.studentId, password: form.password});
         } 
         catch (error) {
             console.error("Error logging in:", error);

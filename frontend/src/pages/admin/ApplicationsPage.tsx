@@ -147,7 +147,7 @@ const ApplicationsPage = ({ type }: { type: ApplicationType }) => {
                             headers={<tr>
                                 <th className="px-5 py-3"><input type="checkbox" aria-label="Select all visible applications" checked={allVisibleSelected} onChange={toggleAllVisible} disabled={busyId !== null} /></th>
                                 <th className="px-5 py-3">Applicant</th>
-                                {type === "admin" && <th className="px-5 py-3">Username</th>}
+                                {type === "admin" && <th className="px-5 py-3">Employee ID</th>}
                                 {type === "student" && <th className="px-5 py-3">Student ID</th>}
                                 <th className="px-5 py-3">Submitted</th>
                                 <th className="px-5 py-3">Actions</th>
@@ -155,17 +155,17 @@ const ApplicationsPage = ({ type }: { type: ApplicationType }) => {
                         >
                             {applications.map((application) => (
                                 <tr key={application.id} className="align-middle">
-                                    <td className="px-5 py-4"><input type="checkbox" aria-label={`Select ${application.completeName}`} checked={selectedIds.has(application.id)} onChange={(event) => setSelectedIds((previous) => {
+                                    <td className="px-5 py-4"><input type="checkbox" aria-label={`Select ${application.username}`} checked={selectedIds.has(application.id)} onChange={(event) => setSelectedIds((previous) => {
                                         const next = new Set(previous);
                                         if (event.target.checked) next.add(application.id);
                                         else next.delete(application.id);
                                         return next;
                                     })} disabled={busyId !== null} /></td>
                                     <td className="px-5 py-4">
-                                        <p className="font-semibold text-slate-900">{application.completeName}</p>
+                                        <p className="font-semibold text-slate-900">{application.username}</p>
                                         <p className="mt-1 text-slate-500">{application.email}</p>
                                     </td>
-                                    {type === "admin" && <td className="px-5 py-4 text-slate-700">{application.username}</td>}
+                                    {type === "admin" && <td className="px-5 py-4 text-slate-700">{application.employeeId}</td>}
                                     {type === "student" && <td className="px-5 py-4 text-slate-700">{application.studentId}</td>}
                                     <td className="px-5 py-4 text-slate-600">{formatDateTime(application.submittedAt)}</td>
                                     <td className="px-5 py-4">
@@ -197,9 +197,9 @@ const ApplicationsPage = ({ type }: { type: ApplicationType }) => {
                         {isLoadingDetails ? <p className="py-8 text-center text-slate-500">Loading details...</p> : (
                             <>
                                 <dl className="mt-5 grid grid-cols-1 gap-4 sm:grid-cols-2">
-                                    <div><dt className="text-xs font-semibold uppercase text-slate-500">Complete name</dt><dd className="mt-1 wrap-break-word">{selected.completeName}</dd></div>
+                                    <div><dt className="text-xs font-semibold uppercase text-slate-500">Username</dt><dd className="mt-1 wrap-break-word">{selected.username}</dd></div>
                                     <div><dt className="text-xs font-semibold uppercase text-slate-500">Email</dt><dd className="mt-1 wrap-break-word">{selected.email}</dd></div>
-                                    {type === "admin" && <div><dt className="text-xs font-semibold uppercase text-slate-500">Username</dt><dd className="mt-1 wrap-break-word">{selected.username}</dd></div>}
+                                    {type === "admin" && <div><dt className="text-xs font-semibold uppercase text-slate-500">Employee ID</dt><dd className="mt-1 wrap-break-word">{selected.employeeId}</dd></div>}
                                     {type === "student" && <>
                                         <div><dt className="text-xs font-semibold uppercase text-slate-500">LRN</dt><dd className="mt-1">{selected.studentLRN}</dd></div>
                                         <div><dt className="text-xs font-semibold uppercase text-slate-500">Student ID</dt><dd className="mt-1">{selected.studentId}</dd></div>
@@ -212,7 +212,7 @@ const ApplicationsPage = ({ type }: { type: ApplicationType }) => {
                                         <h3 className="text-sm font-semibold text-slate-800">2x2 profile picture</h3>
                                         {selected.profilePictureUrl ? (
                                             <button onClick={() => setLargeImage("profile")} className="group relative mt-2 block aspect-square w-56 max-w-full overflow-hidden rounded-lg border border-slate-200 bg-slate-50">
-                                                <img src={selected.profilePictureUrl} alt={`${selected.completeName} profile picture`} className="h-full w-full object-contain" />
+                                                <img src={selected.profilePictureUrl} alt={`${selected.username} profile picture`} className="h-full w-full object-contain" />
                                                 <span className="absolute bottom-2 right-2 inline-flex items-center gap-1 rounded bg-black/70 px-2 py-1 text-xs text-white"><ExternalLink size={13} /> Enlarge</span>
                                             </button>
                                         ) : <p className="mt-2 text-sm text-amber-700">No profile picture was saved with this legacy application.</p>}
@@ -220,7 +220,7 @@ const ApplicationsPage = ({ type }: { type: ApplicationType }) => {
                                     <div>
                                         <h3 className="text-sm font-semibold text-slate-800">Actual ID picture</h3>
                                         {selected.idPictureUrl ? <button onClick={() => setLargeImage("id")} className="group relative mt-2 block max-h-80 max-w-full overflow-hidden rounded-lg border border-slate-200 bg-slate-50">
-                                            <img src={selected.idPictureUrl} alt={`${selected.completeName} ID picture`} className="max-h-80 max-w-full object-contain" />
+                                            <img src={selected.idPictureUrl} alt={`${selected.username} ID picture`} className="max-h-80 max-w-full object-contain" />
                                             <span className="absolute bottom-2 right-2 inline-flex items-center gap-1 rounded bg-black/70 px-2 py-1 text-xs text-white"><ExternalLink size={13} /> Enlarge</span>
                                         </button> : <p className="mt-2 text-sm text-amber-700">No ID picture is available.</p>}
                                     </div>
@@ -236,7 +236,7 @@ const ApplicationsPage = ({ type }: { type: ApplicationType }) => {
             )}
             {pendingDecision?.action === "approve" && (
                 <ApplicationApprovalCard
-                    applicantName={pendingDecision.application.completeName}
+                    applicantName={pendingDecision.application.username}
                     applicationType={type === "student" ? "student" : "admin"}
                     isSubmitting={busyId === pendingDecision.application.id}
                     error={error}
@@ -251,7 +251,7 @@ const ApplicationsPage = ({ type }: { type: ApplicationType }) => {
             )}
             {pendingDecision?.action === "reject" && (
                 <ApplicationRejectionCard
-                    applicantName={pendingDecision.application.completeName}
+                    applicantName={pendingDecision.application.username}
                     applicationType={type === "student" ? "student" : "admin"}
                     isSubmitting={busyId === pendingDecision.application.id}
                     error={error}
@@ -281,7 +281,7 @@ const ApplicationsPage = ({ type }: { type: ApplicationType }) => {
                 <div className="fixed inset-0 z-70 flex items-center justify-center bg-black/90 p-4" onClick={() => setLargeImage(null)}>
                     <img
                         src={largeImage === "profile" ? selected.profilePictureUrl ?? undefined : selected.idPictureUrl ?? undefined}
-                        alt={`${selected.completeName} ${largeImage === "profile" ? "profile" : "ID"} picture enlarged`}
+                        alt={`${selected.username} ${largeImage === "profile" ? "profile" : "ID"} picture enlarged`}
                         className={largeImage === "profile" ? "aspect-square max-h-full max-w-full object-contain" : "max-h-full max-w-full object-contain"}
                     />
                 </div>

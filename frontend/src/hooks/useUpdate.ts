@@ -1,11 +1,12 @@
+import { useCallback } from "react";
 import { forgotPassword, getOtpStatus, logout, verifyOtp } from "../services/auth.ts";
-import { changePassword, getPasswordChangeStatus, updateUser, updateUserPassword, verifyCurrentPassword, type User } from "../services/users.ts";
+import { changePassword, getPasswordChangeStatus as fetchPasswordChangeStatus, updateUser, updateUserPassword, verifyCurrentPassword, type User } from "../services/users.ts";
 import { updateEvent, type Event } from "../services/events.ts";
 import { ApiError } from "../services/error.ts";
 import { updateAttendance } from "../services/attendance.ts";
 
 export const useUpdate = () => {
-    const useChangePassword = async (currentPassword: string, newPassword: string, setError: React.Dispatch<React.SetStateAction<string>>) => {
+    const changeUserPassword = async (currentPassword: string, newPassword: string, setError: React.Dispatch<React.SetStateAction<string>>) => {
         try {
             return await changePassword(currentPassword, newPassword);
         }
@@ -19,7 +20,7 @@ export const useUpdate = () => {
             throw e;
         }
     };
-    const useGetPasswordChangeStatus = async () => getPasswordChangeStatus();
+    const getPasswordChangeStatus = useCallback(async () => fetchPasswordChangeStatus(), []);
     const useVerifyCurrentPassword = async (currentPassword: string, setError: React.Dispatch<React.SetStateAction<string>>) => {
         try {
             return await verifyCurrentPassword(currentPassword);
@@ -239,5 +240,5 @@ export const useUpdate = () => {
         }
     }
     
-    return { useChangePassword, useGetPasswordChangeStatus, useVerifyCurrentPassword, useUpdateUser, useUpdateEvent, useUpdateAttendance, useForgotPassword, useVerifyOtp, useGetOtpStatus, useResetPassword };
+    return { changeUserPassword, getPasswordChangeStatus, useVerifyCurrentPassword, useUpdateUser, useUpdateEvent, useUpdateAttendance, useForgotPassword, useVerifyOtp, useGetOtpStatus, useResetPassword };
 }

@@ -17,7 +17,7 @@ export const StudentChangePasswordPage = () => {
     const location = useLocation();
     const student = location.state?.user as User | undefined;
     const [notify, setNotify] = useState(!!location.state?.notify);
-    const { useChangePassword, useGetPasswordChangeStatus } = useUpdate();
+    const { changeUserPassword, getPasswordChangeStatus } = useUpdate();
     const [currentPassword, setCurrentPassword] = useState("");
     const [password, setPassword] = useState("");
     const [confirmPassword, setConfirmPassword] = useState("");
@@ -32,7 +32,7 @@ export const StudentChangePasswordPage = () => {
     useEffect(() => {
         const loadStatus = async () => {
             try {
-                const status = await useGetPasswordChangeStatus();
+                const status = await getPasswordChangeStatus();
                 setLockedUntil(status.lockedUntil);
             }
             catch (statusError) {
@@ -40,11 +40,10 @@ export const StudentChangePasswordPage = () => {
             }
         };
         loadStatus();
-    }, []);
+    }, [getPasswordChangeStatus]);
     
     useEffect(() => {
         if (!lockedUntil) {
-            setLockSeconds(0);
             return;
         }
         const updateRemaining = () => {
@@ -73,7 +72,7 @@ export const StudentChangePasswordPage = () => {
         }
         setIsLoading(true);
         try {
-            await useChangePassword(currentPassword, password, setError);
+            await changeUserPassword(currentPassword, password, setError);
             navigate("/student-profile", { state: { user: student, notify: true } });
         }
         catch (changeError) {

@@ -34,7 +34,6 @@ export const OfficerAssignmentPicker = ({ selectedIds, onChange, disabled = fals
             <div className="flex flex-col gap-1 sm:flex-row sm:items-end sm:justify-between">
                 <div>
                     <h3 className="text-sm font-semibold text-slate-900">Attendance officers</h3>
-                    <p className="text-xs text-slate-500">Only officers without overlapping event assignments are available.</p>
                 </div>
                 <p className="text-xs font-medium text-slate-600">{selectedIds.length} selected</p>
             </div>
@@ -43,7 +42,7 @@ export const OfficerAssignmentPicker = ({ selectedIds, onChange, disabled = fals
                 <input type="search" value={search} onChange={(event) => setSearch(event.target.value)} disabled={disabled} placeholder="Full name or Employee ID" className="mt-1 w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm font-normal" />
             </label>
             {error && <p role="alert" className="mt-2 text-xs text-red-700">{error}</p>}
-            {!schedule && <p className="mt-2 text-xs text-slate-600">Choose a date, start time, and end time to see available officers.</p>}
+            {!schedule && <p className="mt-2 text-xs text-slate-600">Complete the form to see available officers.</p>}
             {selectedIds.length > 0 && <div className="mt-3 flex flex-wrap gap-2">
                 {selectedIds.map((id) => {
                     const selected = selectedOfficers.find((officer) => officer.id === id) ?? officers.find((officer) => officer.id === id);

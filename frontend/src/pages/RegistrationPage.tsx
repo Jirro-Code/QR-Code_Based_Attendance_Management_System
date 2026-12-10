@@ -17,11 +17,11 @@ import { getSectionsForStrand, isValidStrandSection } from "../utils/studentSect
 type RegistrationKind = "student" | "admin";
 
 type RegistrationForm = {
-    completeName: string;
-    email: string;
     username: string;
+    email: string;
     studentLRN: string;
     studentId: string;
+    employeeId: string;
     studentStrand: string;
     studentSection: string;
     password: string;
@@ -33,11 +33,11 @@ type RegistrationForm = {
 type RegistrationTextField = Exclude<keyof RegistrationForm, "profilePicture" | "idPicture">;
 
 const emptyForm = (): RegistrationForm => ({
-    completeName: "",
     email: "",
     username: "",
     studentLRN: "",
     studentId: "",
+    employeeId: "",
     studentStrand: "",
     studentSection: "",
     password: "",
@@ -167,6 +167,10 @@ const RegistrationFormPage = ({ kind }: { kind: RegistrationKind }) => {
                 return;
             }
         }
+        if (!isStudent && !/^\d{4}-\d{4}-ICP$/.test(form.employeeId)) {
+            setError("Employee ID must use the format 2025-0000-ICP.");
+            return;
+        }
         if (isStudent && !/^\d{4}-\d{4}-ICP$/.test(form.studentId)) {
             setError("Student ID must use the format 2025-0000-ICP.");
             return;
@@ -181,7 +185,7 @@ const RegistrationFormPage = ({ kind }: { kind: RegistrationKind }) => {
         }
 
         const data = new FormData();
-        data.append("completeName", form.completeName.trim());
+        data.append("username", form.username.trim());
         data.append("email", form.email.trim());
         data.append("password", form.password);
         data.append("confirmPassword", form.confirmPassword);
@@ -193,7 +197,7 @@ const RegistrationFormPage = ({ kind }: { kind: RegistrationKind }) => {
             data.append("studentStrand", form.studentStrand);
             data.append("studentSection", form.studentSection.trim());
         } else {
-            data.append("username", form.username.trim());
+            data.append("employeeId", form.employeeId.trim());
         }
 
         submissionInProgress.current = true;
@@ -210,7 +214,7 @@ const RegistrationFormPage = ({ kind }: { kind: RegistrationKind }) => {
                 email: form.email.trim(),
                 ...(isStudent
                     ? { studentId: form.studentId.trim(), studentLRN: form.studentLRN }
-                    : { username: form.username.trim() }),
+                    : { employeeId: form.employeeId.trim() }),
             });
             if (duplicateCheck.duplicateFields.length) {
                 setError(`A registered account already uses: ${duplicateCheck.duplicateFields.join(", ")}.`);
@@ -275,27 +279,28 @@ const RegistrationFormPage = ({ kind }: { kind: RegistrationKind }) => {
                         <div className="grid grid-cols-1 gap-x-4 sm:grid-cols-2">
                             <Input
                                 label="Complete name"
-                                id="completeName"
+                                id="username"
                                 type="text"
                                 placeholder="Complete name"
-                                name="completeName"
-                                value={form.completeName}
-                                onChange={handleTextChange("completeName")}
+                                name="username"
+                                value={form.username}
+                                onChange={handleTextChange("username")}
                                 error={fieldError("name")}
                             />
-                            <Input
-                                label="Email address"
-                                id="email"
-                                type="email"
-                                placeholder="example@email.com"
-                                name="email"
-                                value={form.email}
-                                onChange={handleTextChange("email")}
-                                error={fieldError("email")}
-                            />
+                            
 
                             {isStudent ? (
                                 <>
+                                    <Input
+                                        label="Email address"
+                                        id="email"
+                                        type="email"
+                                        placeholder="example@email.com"
+                                        name="email"
+                                        value={form.email}
+                                        onChange={handleTextChange("email")}
+                                        error={fieldError("email")}
+                                    />
                                     <Input
                                         label="Learner Reference Number (LRN)"
                                         id="studentLRN"
@@ -338,20 +343,33 @@ const RegistrationFormPage = ({ kind }: { kind: RegistrationKind }) => {
                                     />
                                 </>
                             ) : (
-                                <div className="sm:col-span-2">
+                                <>
                                     <Input
-                                        label="Employee Number"
+                                        label="Employee ID"
                                         id="username"
                                         type="text"
                                         placeholder="Employee Number"
                                         name="username"
-                                        value={form.username}
-                                        onChange={handleTextChange("username")}
-                                        error={fieldError("username")}
+                                        value={form.employeeId}
+                                        onChange={handleTextChange("employeeId")}
+                                        error={fieldError("employee", "employee ID")}
                                     />
-                                </div>
+                                    <div className="sm:col-span-2">
+                                    
+                                        <Input
+                                            label="Email address"
+                                            id="email"
+                                            type="email"
+                                            placeholder="example@email.com"
+                                            name="email"
+                                            value={form.email}
+                                            onChange={handleTextChange("email")}
+                                            error={fieldError("email")}
+                                        />
+                                    </div>
+                                </>
                             )}
-
+                            
                             <div className="relative">
                                 <Input
                                     label="Password"

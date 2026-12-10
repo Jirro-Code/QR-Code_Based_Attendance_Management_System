@@ -64,7 +64,7 @@ export const ManageEvents = () => {
     const [appliedSearch, setAppliedSearch] = useState("");
     const [isOnSearch, setIsOnSearch] = useState(false);
     const [sortBy, setSortBy] = useState<EventSort>("date");
-    const [sortAscending, setSortAscending] = useState(true);
+    const [sortAscending, setSortAscending] = useState(false);
     const [selectionMode, setSelectionMode] = useState(false);
     const [selectedEventIds, setSelectedEventIds] = useState<string[]>([]);
     const [showCalendar, setShowCalendar] = useState(false);
@@ -130,6 +130,7 @@ export const ManageEvents = () => {
 
     const showingSearchResults = Boolean(appliedSearch);
     const showingEventList = showingSearchResults || Boolean(selectedMonth);
+    
     const visibleEvents = useMemo(() => {
         return [...(showingSearchResults ? searchedEvents : monthEvents)].sort((left, right) => {
             const comparison = sortBy === "name"
@@ -226,7 +227,7 @@ export const ManageEvents = () => {
         if (sortBy === field) setSortAscending((current) => !current);
         else {
             setSortBy(field);
-            setSortAscending(true);
+            setSortAscending(field !== "date"); // date = latest muna, name/location = A-Z muna
         }
     };
 
@@ -258,7 +259,7 @@ export const ManageEvents = () => {
             setLocations(await loadLocations());
             setMonths(await loadMonths());
         } catch {
-            // The event hook exposes the request error in the confirmation card.
+        
         }
     };
 
@@ -271,7 +272,7 @@ export const ManageEvents = () => {
             await refreshCurrentMonth();
             setNotification({ title: "Events archived", message: `${result.archivedCount} selected event${result.archivedCount === 1 ? "" : "s"} archived.` });
         } catch {
-            // The event hook exposes the request error in the confirmation card.
+            
         }
     };
 

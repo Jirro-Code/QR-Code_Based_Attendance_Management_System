@@ -22,7 +22,7 @@ const getRestrictionMessage = (message: string, details: Record<string, unknown>
 export const useLogin = (path: string, setError: React.Dispatch<React.SetStateAction<string>>) => {
     const navigate = useNavigate();
     
-    const useLoginUser = async (form: LoginPayload) => {
+    const loginUser = async (form: LoginPayload) => {
         try {
             await login(form);
             navigate(path);
@@ -57,5 +57,5 @@ export const useLogin = (path: string, setError: React.Dispatch<React.SetStateAc
             throw e;
         }
     };
-    return { useLoginUser };
+    return { loginUser };
 }

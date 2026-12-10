@@ -13,12 +13,22 @@ type ExportEvent = {
 
 type ExportAction = "pdf" | "excel" | "copy" | null;
 
-const columns = [
+const columnsCNP = [
     "Event Name",
     "Location",
     "Date",
     "Start Time",
     "End Time",
+    "Student Name",
+    "Student ID",
+    "LRN",
+    "Strand",
+    "Section",
+    "Attendance Time",
+    "Attendance Status",
+];
+
+const columns = [
     "Student Name",
     "Student ID",
     "LRN",
@@ -47,7 +57,7 @@ const formatEventDate = (value: string) => {
     });
 };
 
-const exportRows = (event: ExportEvent, records: Attendance[]) => records.map((record) => [
+const exportRowsCNP = (event: ExportEvent, records: Attendance[]) => records.map((record) => [
     event.eventName,
     event.eventLocation ?? "",
     formatEventDate(event.eventDate),
@@ -61,6 +71,17 @@ const exportRows = (event: ExportEvent, records: Attendance[]) => records.map((r
     formatAttendanceTime(record.attendedAt),
     record.isLate ? "Late" : "Present",
 ]);
+
+const exportRows = (records: Attendance[]) => records.map((record) => [
+    record.username ?? "",
+    record.studentId ?? "",
+    record.studentLRN ?? "",
+    record.strand ?? "",
+    record.section ?? "",
+    formatAttendanceTime(record.attendedAt),
+    record.isLate ? "Late" : "Present",
+]);
+
 
 const makeFileName = (eventName: string, extension: string) => {
     const safeName = eventName.trim().replace(/[<>:"/\\|?*\p{Cc}]/gu, "-").replace(/\s+/g, "-");
@@ -146,7 +167,7 @@ export const useAttendanceExport = () => {
                     [`Time: ${formatPhtTime(exportEvent.eventStartTime ?? null)} – ${formatPhtTime(exportEvent.eventEndTime ?? null)}`],
                     [],
                     columns,
-                    ...exportRows(exportEvent, records),
+                    ...exportRows(records),
                 ]);
                 worksheet["!cols"] = [26, 22, 16, 16, 16, 26, 16, 16, 14, 14, 24, 18].map((wch) => ({ wch }));
                 worksheet["!autofilter"] = { ref: `A7:L${Math.max(records.length + 7, 7)}` };
@@ -157,8 +178,8 @@ export const useAttendanceExport = () => {
             } 
             else {
                 if (!navigator.clipboard?.writeText) throw new Error("Clipboard access is unavailable in this browser.");
-                const rows = exportRows(exportEvent, records);
-                await navigator.clipboard.writeText([columns, ...rows].map((row) => row.map((cell) => String(cell).replace(/[\t\r\n]+/g, " ")).join("\t")).join("\n"));
+                const rows = exportRowsCNP(exportEvent, records);
+                await navigator.clipboard.writeText([columnsCNP, ...rows].map((row) => row.map((cell) => String(cell).replace(/[\t\r\n]+/g, " ")).join("\t")).join("\n"));
                 setMessage(`${records.length} attendance record(s) copied.`);
             }
         } catch (cause) {

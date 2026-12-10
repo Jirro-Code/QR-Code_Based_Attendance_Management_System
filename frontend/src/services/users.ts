@@ -6,6 +6,7 @@ export interface User {
     profilePictureUrl: string | null;
     profilePicture: File | null;
     username: string;
+    employeeId: string | null;
     email: string;
     password: string;
     studentId: string;
@@ -116,7 +117,9 @@ export const updateUser = async (id: string, userData: UpdateUserPayload) => {
     const formData = new FormData();
     
     Object.entries(userData).forEach(([key, value]) => {
-        if (key !== "profilePicture" && value !== null && value !== undefined) {
+        if (key === "employeeId" && value === null) {
+            formData.append(key, "");
+        } else if (key !== "profilePicture" && value !== null && value !== undefined) {
             formData.append(key, String(value));
         }
     });

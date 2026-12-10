@@ -12,10 +12,11 @@ import { ApiError } from "../../services/error.ts";
 export const AdminEditPage = () => {
     const navigate = useNavigate();
     const fileInputRef = useRef<HTMLInputElement>(null);
-    const { useChangePassword } = useUpdate();
+    const { changeUserPassword } = useUpdate();
     const location = useLocation();
     const [admin, setAdmin] = useState<Partial<User>>({ role: "admin" });
     const [username, setUsername] = useState("");
+    const [employeeId, setEmployeeId] = useState("");
     const [email, setEmail] = useState("");
     const [currentPassword, setCurrentPassword] = useState("");
     const [password, setPassword] = useState("");
@@ -40,6 +41,7 @@ export const AdminEditPage = () => {
                 const user = response.user as User;
                 setAdmin(user);
                 setUsername(user.username);
+                setEmployeeId(user.employeeId ?? "");
                 setEmail(user.email);
                 if (user.profilePictureUrl) {
                     const pictureResponse = await getProfilePictureById(user.id);
@@ -65,7 +67,6 @@ export const AdminEditPage = () => {
     
     useEffect(() => {
         if (!lockedUntil) {
-            setLockSeconds(0);
             return;
         }
         const updateRemaining = () => {
@@ -108,6 +109,11 @@ export const AdminEditPage = () => {
             setError("Invalid email format.");
             return;
         }
+        const normalizedEmployeeId = employeeId.trim().toUpperCase();
+        if (normalizedEmployeeId && !/^\d{4}-\d{4}-ICP$/.test(normalizedEmployeeId)) {
+            setError("Employee ID must use YYYY-NNNN-ICP.");
+            return;
+        }
         if (password && !currentPassword) {
             setError("Enter your old password before changing your password.");
             return;
@@ -124,11 +130,12 @@ export const AdminEditPage = () => {
         setIsSubmitting(true);
         try {
             if (password) {
-                await useChangePassword(currentPassword, password, setError);
+                await changeUserPassword(currentPassword, password, setError);
             }
             
             const response = await updateUser(admin.id!, {
                 username,
+                employeeId: normalizedEmployeeId || null,
                 email,
                 profilePicture,
             });
@@ -199,6 +206,10 @@ export const AdminEditPage = () => {
                     </div>
                     
                     <Input label="Admin Name" id="adminName" type="text" placeholder="Admin Name" name="username" value={username} onChange={(event) => setUsername(event.target.value)} error={error?.includes("name") ? error : undefined}/>
+                    <div>
+                        <Input label="Employee ID (optional)" id="adminEmployeeId" type="text" placeholder="YYYY-NNNN-ICP" name="employeeId" value={employeeId} onChange={(event) => setEmployeeId(event.target.value.toUpperCase())} isRequired={false} error={error?.includes("Employee ID") ? error : undefined} />
+                        <p className="-mt-3 mb-2 text-xs text-gray-500">Set this ID to use it for future admin logins. Leave blank to remove it and use email sign-in again.</p>
+                    </div>
                     <Input label="Email" id="adminEmail" type="email" placeholder="Email" name="email" value={email} onChange={(event) => setEmail(event.target.value)} error={error?.includes("email") ? error : undefined} />
                     <div className="relative">
                         <Input label="Old Password" id="currentPassword" type={hiddenFields.current ? "password" : "text"} placeholder="Old Password" name="currentPassword" value={currentPassword} onChange={(event) => setCurrentPassword(event.target.value)} isRequired={false} error={error?.includes("Current password") ? error : undefined} />

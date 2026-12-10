@@ -88,6 +88,15 @@ export const AdminProfilePage = () => {
                         
                         <div className="min-w-0">
                             <div className="text-xs sm:text-sm font-semibold uppercase tracking-wide text-gray-500">
+                                Employee ID
+                            </div>
+                            <div className="mt-2 text-lg sm:text-xl font-medium text-gray-800 wrap-break-word">
+                                {admin.employeeId}
+                            </div>
+                        </div>
+                        
+                        <div className="min-w-0">
+                            <div className="text-xs sm:text-sm font-semibold uppercase tracking-wide text-gray-500">
                                 Email
                             </div>
                             <div className="mt-2 text-lg sm:text-xl font-medium text-gray-800 wrap-break-word">
@@ -95,6 +104,7 @@ export const AdminProfilePage = () => {
                             </div>
                         </div>
                         
+
                         <div className="min-w-0">
                             <div className="text-xs sm:text-sm font-semibold uppercase tracking-wide text-gray-500">
                                 School

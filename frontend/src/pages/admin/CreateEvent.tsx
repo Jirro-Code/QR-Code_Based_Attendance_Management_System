@@ -153,15 +153,11 @@ export const CreateEvent = () => {
                             <label htmlFor="eventDate" className="block text-sm font-medium text-slate-800">Event Date</label>
                             <input id="eventDate" name="eventDate" type="date" min={getManilaDate()} required value={eventData.eventDate} onChange={handleChange} className="mt-1 h-11 w-full rounded-md border border-gray-300 px-3 text-sm focus:border-slate-500 focus:outline-none focus:ring-1 focus:ring-slate-400" />
                         </div>
-                        <div className="grid min-w-0 gap-4 sm:col-span-2 sm:grid-cols-2 lg:col-span-3 xl:grid-cols-4">
-                            <TimeInput12Hour id="eventStartTime" label="Start Time" value={eventData.eventStartTime} onChange={(value) => setEventData((current) => ({ ...current, eventStartTime: value }))} />
-                            <TimeInput12Hour id="eventEndTime" label="End Time" value={eventData.eventEndTime} onChange={(value) => setEventData((current) => ({ ...current, eventEndTime: value }))} />
-                            <TimeInput12Hour id="lateTime" label="Late Time" value={eventData.lateTime} onChange={(value) => setEventData((current) => ({ ...current, lateTime: value }))} />
-                            <div className="self-center text-xs leading-5 text-slate-500 sm:col-span-2 xl:col-span-1">
-                                <p>Events must last at least 1 hour and end on the same day.</p>
-                                <p>Late Time marks attendance as Late automatically.</p>
-                            </div>
-                        </div>
+                        
+                        <TimeInput12Hour id="eventStartTime" label="Start Time" value={eventData.eventStartTime} onChange={(value) => setEventData((current) => ({ ...current, eventStartTime: value }))} />
+                        <TimeInput12Hour id="lateTime" label="Late Time" value={eventData.lateTime} onChange={(value) => setEventData((current) => ({ ...current, lateTime: value }))} />
+                        <TimeInput12Hour id="eventEndTime" label="End Time" value={eventData.eventEndTime} onChange={(value) => setEventData((current) => ({ ...current, eventEndTime: value }))} />
+                        
                     </div>
                     <Input label="Event Description" type="textarea" id="eventDescription" placeholder="Event description (optional)" name="eventDescription" value={eventData.eventDescription} onChange={handleChange} isRequired={false} className={descriptionClassName} />
                     <OfficerAssignmentPicker

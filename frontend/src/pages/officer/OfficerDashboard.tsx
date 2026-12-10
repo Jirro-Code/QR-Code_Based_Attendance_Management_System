@@ -12,7 +12,7 @@ const formatDate = (date: string) => {
 };
 
 const formatTime = (time: string) => new Date(`1970-01-01T${time}`).toLocaleTimeString("en-PH", {
-    timeZone: "UTC",
+    timeZone: "Asia/Manila",
     hour: "numeric",
     minute: "2-digit",
     hour12: true,
@@ -105,15 +105,12 @@ export const OfficerDashboard = () => {
 
     return (
         <div className="min-h-screen bg-slate-100">
-            <Navbar dashPath="/officer-dashboard" profilePath="/officer-dashboard" showProfile={false} trailingContent={<li><button onClick={() => void signOut()} className="rounded-lg px-2 py-1.5 text-sm font-semibold text-slate-700 hover:bg-gray-100 sm:px-3">Sign out</button></li>} />
+            <Navbar dashPath="/officer-dashboard" profilePath="/officer-dashboard" showProfile={false} trailingContent={<li><button onClick={() => void signOut()} className="rounded-lg px-2 py-1.5 text-sm font-semibold text-red-800 hover:bg-red-50 sm:px-3">Sign out</button></li>} />
             <main className="mx-auto max-w-7xl px-4 py-8 sm:px-6">
                 <div>
                     <h1 className="text-3xl font-bold tracking-tight text-slate-950">Attendance Officer</h1>
-                    <p className="mt-2 text-slate-600">Welcome, <span className="font-semibold text-blue-900">{officer?.fullName ?? "Officer"}</span>. Access is limited to your assigned events.</p>
+                    <p className="mt-2 text-slate-600">Welcome, <span className="font-semibold text-blue-900">{officer?.fullName ?? "Officer"}</span>. Scan attendance for your assigned events.</p>
                 </div>
-                <p className="mt-5 rounded-lg border border-blue-200 bg-blue-50 px-4 py-3 text-sm text-blue-900">
-                    Event access opens one hour before the scheduled start and closes at the event end, using Philippine Time.
-                </p>
                 {error && <p role="alert" className="mt-4 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">{error}</p>}
                 {isLoading ? <p className="py-12 text-center text-sm text-slate-500">Loading assigned events...</p> : events.length === 0 ? (
                     <section className="mt-6 rounded-xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-600">There are no events currently available to your account.</section>
@@ -126,7 +123,7 @@ export const OfficerDashboard = () => {
                                     <span className="flex items-start gap-2"><CalendarDays size={18} className="mt-0.5 shrink-0 text-blue-800" /><span className="min-w-0">
                                         <span className="block truncate font-semibold text-slate-900">{event.eventName}</span>
                                         <span className="mt-1 block text-xs text-slate-600">{formatDate(event.eventDate)}</span>
-                                        <span className="block text-xs text-slate-500">{formatTime(event.eventStartTime)}–{formatTime(event.eventEndTime)} PHT</span>
+                                        <span className="block text-xs text-slate-500">{formatTime(event.eventStartTime)}–{formatTime(event.eventEndTime)}</span>
                                     </span></span>
                                 </button>)}
                             </div>
@@ -134,10 +131,11 @@ export const OfficerDashboard = () => {
                         {selectedEvent && <section className="min-w-0 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
                             <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
                                 <div className="min-w-0">
-                                    <p className="text-xs font-semibold uppercase tracking-wide text-blue-800">Selected event</p>
+                                    <p className="text-xs font-semibold uppercase tracking-wide text-blue-800">Assigned event</p>
                                     <h2 className="mt-1 truncate text-xl font-bold text-slate-950">{selectedEvent.eventName}</h2>
                                     <p className="mt-1 text-sm text-slate-600">{selectedEvent.eventLocation} · {formatDate(selectedEvent.eventDate)}</p>
-                                    <p className="mt-1 text-xs text-slate-500">Available {selectedEvent.accessStartsAt}–{selectedEvent.accessEndsAt} PHT</p>
+                                    <p className="mt-1 text-xs text-slate-500">Available: {formatTime(selectedEvent.eventStartTime)}–{formatTime(selectedEvent.eventEndTime)}</p>
+                                    <p className="mt-1 text-xs text-slate-500">Late Time: {formatTime(selectedEvent.lateTime)}</p>
                                 </div>
                                 <button onClick={() => void openScanner()} className="inline-flex shrink-0 items-center justify-center gap-2 rounded-lg bg-blue-900 px-4 py-2.5 text-sm font-semibold text-white hover:bg-blue-800"><ScanLine size={17} /> Scan student</button>
                             </div>
