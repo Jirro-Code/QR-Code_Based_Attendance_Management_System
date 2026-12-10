@@ -16,7 +16,7 @@ const loginSchema = z.discriminatedUnion("role", [
     z.object({
         role: z.literal("admin"),
         password: z.string().min(6, "Password must be at least 6 characters long"),
-        email: z.email("Invalid email address")
+        employeeId: z.string().trim().min(1, "Employee ID is required")
     })
 ]);
 

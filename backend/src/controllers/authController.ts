@@ -6,11 +6,12 @@ import { generatePasswordResetOTP, hashPasswordResetOTP, verifyPasswordResetOTP}
 import { generateToken } from "../utils/jwt.ts";
 import { type Request, type Response} from "express";
 import { type AuthenticatedRequest } from "../middlewares/authToken.ts";
-import { and, eq } from "drizzle-orm";
+import { and, eq, isNull } from "drizzle-orm";
 import { env } from "../../env.ts";
 import { z } from "zod";
 import ms from "ms";
 import { getDeviceRestriction, prepareDeviceRequest, recordDeviceFailure, recordDeviceSuccess, recordSecurityAttempt } from "../services/deviceSecurity.ts";
+import { isValidEmployeeId } from "../services/officerValidation.ts";
 
 const isProduction = process.env.NODE_ENV === "production";
 
@@ -42,9 +43,20 @@ export const loginUser = async (req: Request, res: Response) => {
     try{
         const usesLegacyAccountLockout = !hasValidDeviceCookie(req);
         const deviceId = await prepareDeviceRequest(req, res);
+        const adminIdentifier = req.body.role === "admin" ? String(req.body.employeeId).trim() : "";
+        const isLegacyAdminEmail = req.body.role === "admin" && adminIdentifier.includes("@");
+        if (req.body.role === "admin" && !isLegacyAdminEmail && !isValidEmployeeId(adminIdentifier.toUpperCase())) {
+            return res.status(400).json({ message: "Employee ID must use YYYY-NNNN-ICP with a year from 2014 through the current Philippine year." });
+        }
+        if (isLegacyAdminEmail && !z.email().safeParse(adminIdentifier).success) {
+            return res.status(400).json({ message: "Invalid email address." });
+        }
         const user = await db.query.users.findFirst({
             where: req.body.role === "user" ? 
-            and(eq(users.studentId, req.body.studentId), eq(users.role, req.body.role)) : and(eq(users.email, req.body.email), eq(users.role, req.body.role))
+            and(eq(users.studentId, req.body.studentId), eq(users.role, req.body.role)) :
+                isLegacyAdminEmail
+                    ? and(eq(users.email, adminIdentifier.toLowerCase()), eq(users.role, "admin"), isNull(users.employeeId))
+                    : and(eq(users.employeeId, adminIdentifier.toUpperCase()), eq(users.role, "admin"))
         })
         
         if(!user){

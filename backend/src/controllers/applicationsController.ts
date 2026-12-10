@@ -18,7 +18,7 @@ import {
     uploadApplicationIdPicture,
     uploadApplicationProfilePicture,
 } from "../services/azureBlob.ts";
-import { sendApplicationRejectionEmail } from "../services/email.ts";
+import { sendAccountApprovedEmail, sendApplicationRejectionEmail } from "../services/email.ts";
 import {
     APPLICATION_SUBMISSION_LIMIT,
     ApplicationSubmissionLimitError,
@@ -28,11 +28,14 @@ import {
 import { hashPassword } from "../utils/password.ts";
 import { isValidStudentSection } from "../services/studentSections.ts";
 
+
+
+
 type ApplicationType = "student" | "admin";
 type ApplicationStatus = "pending" | "approved" | "rejected";
 
 const studentSubmissionSchema = z.object({
-    completeName: z.string().trim().min(2).max(255),
+    username: z.string().trim().min(2).max(255),
     email: z.email().transform((email) => email.trim().toLowerCase()),
     password: z.string().min(6).max(128),
     confirmPassword: z.string().min(6).max(128),
@@ -53,9 +56,9 @@ const studentDuplicateFieldsSchema = z.object({
 
 
 const adminSubmissionSchema = z.object({
-    completeName: z.string().trim().min(2).max(255),
     username: z.string().trim().min(3).max(255),
     email: z.email().transform((email) => email.trim().toLowerCase()),
+    employeeId: z.string().regex(/^\d{4}-\d{4}-ICP$/),
     password: z.string().min(6).max(128),
     confirmPassword: z.string().min(6).max(128),
 });
@@ -121,7 +124,6 @@ const uniqueConstraintFields: Record<string, string> = {
     users_email_unique: "email",
     users_student_id_unique: "Student ID",
     users_student_LRN_unique: "LRN",
-    users_admin_username_lower_unique: "username",
     users_profile_picture_url_unique: "profile picture",
     student_applications_email_unique: "email",
     student_applications_id_unique: "Student ID",
@@ -129,12 +131,10 @@ const uniqueConstraintFields: Record<string, string> = {
     student_applications_profile_picture_url_unique: "profile picture",
     student_applications_id_picture_url_unique: "ID picture",
     admin_applications_email_unique: "email",
-    admin_applications_username_unique: "username",
-    admin_applications_username_lower_unique: "username",
+    admin_applications_employee_id_unique: "employee ID",
     admin_applications_profile_picture_url_unique: "profile picture",
     admin_applications_id_picture_url_unique: "ID picture",
 };
-
 
 const getUniqueViolationFields = (error: unknown) => {
     const violation = findUniqueViolation(error);
@@ -190,14 +190,34 @@ const sendApplicationEmail = async ( type: ApplicationType, applicationId: strin
 };
 
 
-const hasRegisteredEmail = async (tx: Parameters<Parameters<typeof db.transaction>[0]>[0], email: string) => {
-    const [[user], [officer]] = await Promise.all([
-        tx.select({ id: users.id }).from(users).where(eq(users.email, email)).limit(1),
-        tx.select({ id: attendanceOfficers.id }).from(attendanceOfficers).where(eq(attendanceOfficers.email, email)).limit(1),
-    ]);
-    return Boolean(user || officer);
+const hasRegisteredEmail = async (tx: ApplicationTransaction, email: string) => {
+    const normalized = email.toLowerCase();
+
+    if (await hasAccountEmailConflict(tx, normalized)) return true;
+
+    const [student] = await tx.select({ id: studentApplications.id })
+        .from(studentApplications)
+        .where(and(
+            eq(sql`lower(${studentApplications.email})`, normalized),
+            eq(studentApplications.status, "pending"),
+        ))
+        .limit(1);
+    if (student) return true;
+
+    const [admin] = await tx.select({ id: adminApplications.id })
+        .from(adminApplications)
+        .where(and(
+            eq(sql`lower(${adminApplications.email})`, normalized),
+            eq(adminApplications.status, "pending"),
+        ))
+        .limit(1);
+    return Boolean(admin);
 };
 
+const hasDuplicateEmployeeId = async (tx: Parameters<Parameters<typeof db.transaction>[0]>[0], employeeId: string) => {
+    const [user] = await tx.select({ id: users.id }).from(users).where(eq(users.employeeId, employeeId)).limit(1);
+    return Boolean(user);
+};
 
 type ApplicationTransaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
@@ -266,37 +286,33 @@ const getApplicationRequestMetadata = (req: Request, res: Response) => {
 
 const findStudentDuplicateFields = async (tx: ApplicationTransaction, application: Pick<z.infer<typeof studentSubmissionSchema>, "email" | "studentId" | "studentLRN">) => {
     const duplicateFields: string[] = [];
+    const pending = eq(studentApplications.status, "pending");
 
-    if (await hasRegisteredEmail(tx, application.email)){
-        duplicateFields.push("email");
-    }
-    if (await tx.query.users.findFirst({ where: eq(users.studentId, application.studentId), columns: { id: true } })) {
-        duplicateFields.push("student ID");
-    }
-    if (await tx.query.users.findFirst({ where: eq(users.studentLRN, application.studentLRN), columns: { id: true } })) {
-        duplicateFields.push("LRN");
-    }
+    if (await hasRegisteredEmail(tx, application.email)) duplicateFields.push("email");
+
+    if (
+        await tx.query.users.findFirst({ where: eq(users.studentId, application.studentId), columns: { id: true } }) ||
+        await tx.query.studentApplications.findFirst({ where: and(eq(studentApplications.studentId, application.studentId), pending), columns: { id: true } })
+    ) duplicateFields.push("student ID");
+
+    if (
+        await tx.query.users.findFirst({ where: eq(users.studentLRN, application.studentLRN), columns: { id: true } }) ||
+        await tx.query.studentApplications.findFirst({ where: and(eq(studentApplications.studentLRN, application.studentLRN), pending), columns: { id: true } })
+    ) duplicateFields.push("LRN");
 
     return duplicateFields;
 };
 
-
-const findAdminDuplicateFields = async ( tx: ApplicationTransaction, application: Pick<z.infer<typeof adminSubmissionSchema>, "email" | "username">) => {
+const findAdminDuplicateFields = async (tx: ApplicationTransaction, application: Pick<z.infer<typeof adminSubmissionSchema>, "email" | "employeeId">) => {
     const duplicateFields: string[] = [];
 
     if (await hasRegisteredEmail(tx, application.email)) duplicateFields.push("email");
 
-    const normalizedUsername = application.username.toLowerCase();
-
-    if (await tx.query.users.findFirst({
-        where: or(
-            eq(sql`lower(${users.username})`, normalizedUsername),
-            eq(sql`lower(${users.adminUsername})`, normalizedUsername),
-        ),
-        columns: { id: true },
-    })) {
-        duplicateFields.push("username");
-    }
+    if (
+        await hasDuplicateEmployeeId(tx, application.employeeId) ||
+        await tx.query.attendanceOfficers.findFirst({ where: eq(attendanceOfficers.employeeId, application.employeeId), columns: { id: true } }) ||
+        await tx.query.adminApplications.findFirst({ where: and(eq(adminApplications.employeeId, application.employeeId), eq(adminApplications.status, "pending")), columns: { id: true } })
+    ) duplicateFields.push("employee ID");
 
     return duplicateFields;
 };
@@ -323,9 +339,9 @@ export const checkRegisteredAccountDuplicates = async (req: Request, res: Respon
             return res.json({ duplicateFields });
         }
 
-        const parsed = adminSubmissionSchema.pick({ email: true, username: true }).safeParse({
+        const parsed = adminSubmissionSchema.pick({ email: true, employeeId: true }).safeParse({
             email: req.query.email,
-            username: req.query.username,
+            employeeId: req.query.employeeId,
         });
 
         if (!parsed.success) {
@@ -408,14 +424,6 @@ export const submitStudentApplication = async (req: Request, res: Response) => {
         });
     }
 
-    let hashedPassword: string;
-    try {
-        hashedPassword = await hashPassword(application.password);
-    }
-    catch (error) {
-        console.error("Unable to hash student application password:", error);
-        return res.status(500).json({ message: "Unable to process the application. Please try again." });
-    }
 
     let profilePictureUrl: string | null = null;
     let idPictureUrl: string | null = null;
@@ -431,9 +439,9 @@ export const submitStudentApplication = async (req: Request, res: Response) => {
                 profilePictureUrl = await uploadApplicationProfilePicture(profilePicture);
                 idPictureUrl = await uploadApplicationIdPicture(idPicture);
                 const [created] = await tx.insert(studentApplications).values({
-                    completeName: application.completeName,
+                    username: application.username,
                     email: application.email,
-                    password: hashedPassword,
+                    password: application.password,
                     studentId: application.studentId,
                     studentLRN: application.studentLRN,
                     studentStrand: application.studentStrand,
@@ -522,7 +530,6 @@ export const submitAdminApplication = async (req: Request, res: Response) => {
     const requestMetadata = getApplicationRequestMetadata(req, res);
     if ("error" in requestMetadata) return res.status(400).json({ message: requestMetadata.error });
 
-    const username = application.username;
     let duplicateFields: string[];
     try {
         duplicateFields = await db.transaction((tx) => findAdminDuplicateFields(tx, application));
@@ -533,15 +540,6 @@ export const submitAdminApplication = async (req: Request, res: Response) => {
     }
     if (duplicateFields.length) {
         return res.status(409).json({ message: `A registered account already uses: ${duplicateFields.join(", ")}.`, duplicateFields });
-    }
-
-    let hashedPassword: string;
-    try {
-        hashedPassword = await hashPassword(application.password);
-    }
-    catch (error) {
-        console.error("Unable to hash admin application password:", error);
-        return res.status(500).json({ message: "Unable to process the application. Please try again." });
     }
 
     let profilePictureUrl: string | null = null;
@@ -558,10 +556,10 @@ export const submitAdminApplication = async (req: Request, res: Response) => {
                 profilePictureUrl = await uploadApplicationProfilePicture(profilePicture);
                 idPictureUrl = await uploadApplicationIdPicture(idPicture);
                 const [created] = await tx.insert(adminApplications).values({
-                    completeName: application.completeName,
-                    username,
+                    username: application.username,
                     email: application.email,
-                    password: hashedPassword,
+                    employeeId: application.employeeId,
+                    password: application.password,
                     profilePictureUrl,
                     idPictureUrl,
                 }).returning({ id: adminApplications.id, status: adminApplications.status });
@@ -645,19 +643,20 @@ const toPublicApplication = (application: typeof studentApplications.$inferSelec
 export const listApplications = async (req: AuthenticatedRequest, res: Response) => {
     const type = parseType(getRouteParam(req, "type") ?? "");
     if (!type) return res.status(404).json({ message: "Application type not found." });
+    
     const status = req.query.status === "all" ? undefined : parseStatus(req.query.status);
     if (req.query.status && req.query.status !== "all" && !status) {
         return res.status(400).json({ message: "Invalid application status filter." });
     }
+    
     const search = typeof req.query.search === "string" ? req.query.search.trim() : "";
-
     try {
         const applications = type === "student"
             ? await db.query.studentApplications.findMany({
                 where: and(
                     status ? eq(studentApplications.status, status) : undefined,
                     search ? or(
-                        ilike(studentApplications.completeName, `%${search}%`),
+                        ilike(studentApplications.username, `%${search}%`),
                         ilike(studentApplications.email, `%${search}%`),
                         ilike(studentApplications.studentId, `%${search}%`),
                         ilike(studentApplications.studentLRN, `%${search}%`),
@@ -669,8 +668,8 @@ export const listApplications = async (req: AuthenticatedRequest, res: Response)
                 where: and(
                     status ? eq(adminApplications.status, status) : undefined,
                     search ? or(
-                        ilike(adminApplications.completeName, `%${search}%`),
                         ilike(adminApplications.username, `%${search}%`),
+                        ilike(adminApplications.employeeId, `%${search}%`),
                         ilike(adminApplications.email, `%${search}%`),
                     ) : undefined,
                 ),
@@ -727,7 +726,6 @@ export const approveApplication = async (req: AuthenticatedRequest, res: Respons
 
                 if (!application) throw new Error("APPLICATION_NOT_FOUND");
                 if (application.status !== "pending") throw new Error("APPLICATION_ALREADY_REVIEWED");
-                if (application.email.toLowerCase() === req.user?.email?.toLowerCase()) throw new Error("SELF_APPROVAL");
 
                 await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`application:${application.email}`})::bigint)`);
 
@@ -739,10 +737,12 @@ export const approveApplication = async (req: AuthenticatedRequest, res: Respons
                 if (await tx.query.users.findFirst({ where: eq(users.studentLRN, application.studentLRN), columns: { id: true }, })) duplicateFields.push("LRN");
                 if (duplicateFields.length) throw new DuplicateAccountError(duplicateFields);
 
+                let hashedPassword = await hashPassword(application.password);
+
                 const [created] = await tx.insert(users).values({
-                    username: application.completeName,
+                    username: application.username,
                     email: application.email,
-                    password: application.password,
+                    password: hashedPassword,
                     role: "user",
                     studentId: application.studentId,
                     studentLRN: application.studentLRN,
@@ -754,6 +754,10 @@ export const approveApplication = async (req: AuthenticatedRequest, res: Respons
                     username: users.username,
                     email: users.email,
                     role: users.role,
+                });
+
+                await sendAccountApprovedEmail("student", application.email, application.username, application.studentId, application.password).catch((error) => {
+                    console.error("Error sending account approved email:", error);
                 });
 
                 await tx.update(studentApplications).set({
@@ -770,7 +774,6 @@ export const approveApplication = async (req: AuthenticatedRequest, res: Respons
 
             if (!application) throw new Error("APPLICATION_NOT_FOUND");
             if (application.status !== "pending") throw new Error("APPLICATION_ALREADY_REVIEWED");
-            if (application.email.toLowerCase() === req.user?.email?.toLowerCase()) throw new Error("SELF_APPROVAL");
 
             await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`application:${application.email}`})::bigint)`);
 
@@ -778,23 +781,27 @@ export const approveApplication = async (req: AuthenticatedRequest, res: Respons
 
             const duplicateFields: string[] = [];
             if (await hasAccountEmailConflict(tx, application.email)) duplicateFields.push("email");
-            if (await tx.query.users.findFirst({ where: or( eq(sql`lower(${users.username})`, application.username.toLowerCase()), eq(sql`lower(${users.adminUsername})`, application.username.toLowerCase()),),
-                columns: { id: true },
-            })) duplicateFields.push("username");
             if (duplicateFields.length) throw new DuplicateAccountError(duplicateFields);
 
+            let hashedPassword = await hashPassword(application.password);
+
             const [created] = await tx.insert(users).values({
-                username: application.completeName,
-                adminUsername: application.username,
+                username: application.username,
                 email: application.email,
-                password: application.password,
+                password: hashedPassword,
+                employeeId: application.employeeId,
                 role: "admin",
                 profilePictureUrl: application.profilePictureUrl,
             }).returning({
                 id: users.id,
                 username: users.username,
+                employeeId: users.employeeId,
                 email: users.email,
                 role: users.role,
+            });
+
+            await sendAccountApprovedEmail("admin", application.email, application.username, application.employeeId, application.password).catch((error) => {
+                console.error("Error sending account approved email:", error);
             });
 
             await tx.update(adminApplications).set({
@@ -814,9 +821,6 @@ export const approveApplication = async (req: AuthenticatedRequest, res: Respons
         }
         if (error instanceof Error && error.message === "APPLICATION_ALREADY_REVIEWED") {
             return res.status(409).json({ message: "Only pending applications can be approved." });
-        }
-        if (error instanceof Error && error.message === "SELF_APPROVAL") {
-            return res.status(403).json({ message: "Administrators cannot approve their own applications." });
         }
         if (error instanceof Error && error.message === "PROFILE_PICTURE_MISSING") {
             return res.status(409).json({ message: "This application has no profile picture and cannot be approved. Ask the applicant to submit a new application." });
@@ -870,7 +874,7 @@ export const rejectApplication = async (req: AuthenticatedRequest, res: Response
                 .where(and(eq(studentApplications.id, id), eq(studentApplications.status, "pending")))
                 .returning({
                     id: studentApplications.id,
-                    completeName: studentApplications.completeName,
+                    username: studentApplications.username,
                     email: studentApplications.email,
                     rejectionReason: studentApplications.rejectionReason,
                     idPictureUrl: studentApplications.idPictureUrl,
@@ -881,7 +885,7 @@ export const rejectApplication = async (req: AuthenticatedRequest, res: Response
                 .where(and(eq(adminApplications.id, id), eq(adminApplications.status, "pending")))
                 .returning({
                     id: adminApplications.id,
-                    completeName: adminApplications.completeName,
+                    username: adminApplications.username,
                     email: adminApplications.email,
                     rejectionReason: adminApplications.rejectionReason,
                     idPictureUrl: adminApplications.idPictureUrl,
@@ -893,7 +897,7 @@ export const rejectApplication = async (req: AuthenticatedRequest, res: Response
         const notification = await sendApplicationEmail(
             type,
             application.id,
-            application.completeName,
+            application.username,
             application.email,
             application.rejectionReason!,
         );
@@ -964,7 +968,7 @@ export const retryRejectionEmail = async (req: AuthenticatedRequest, res: Respon
     const result = await sendApplicationEmail(
         type,
         application.id,
-        application.completeName,
+        application.username,
         application.email,
         application.rejectionReason,
     );

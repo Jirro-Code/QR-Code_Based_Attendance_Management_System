@@ -10,6 +10,7 @@ import { sendEmailUpdateEmail } from "../services/email.ts";
 import { userStrandSchema } from "../db/schema.ts";
 import { isValidStudentSection } from "../services/studentSections.ts";
 import { getDeviceRestriction, prepareDeviceRequest, recordDeviceFailure, recordDeviceSuccess } from "../services/deviceSecurity.ts";
+import { isValidEmployeeId } from "../services/officerValidation.ts";
 
 const getPasswordLockMinutes = (attempts: number) => {
     if (attempts >= 17 && (attempts - 17) % 3 === 0) return 60;
@@ -21,6 +22,18 @@ const getPasswordLockMinutes = (attempts: number) => {
 };
 
 const ATTEMPT_RESET_AFTER_MS = 4 * 24 * 60 * 60 * 1000;
+
+const isEmployeeIdUniqueViolation = (error: unknown) => {
+    let current = error;
+    for (let depth = 0; depth < 4 && typeof current === "object" && current !== null; depth += 1) {
+        if ("code" in current && current.code === "23505"
+            && "constraint" in current && current.constraint === "users_employee_id_unique") {
+            return true;
+        }
+        current = "cause" in current ? current.cause : null;
+    }
+    return false;
+};
 
 const hasEmailConflictForUser = async (
     tx: Parameters<Parameters<typeof db.transaction>[0]>[0],
@@ -250,6 +263,7 @@ export const searchStudents = async (req: AuthenticatedRequest, res: Response) =
                     ilike(users.username, `%${query.search}%`),
                     ilike(users.studentId, `%${query.search}%`),
                     ilike(users.studentLRN, `%${query.search}%`),
+                    ilike(users.email, `%${query.search}%`),
                 ),
             ),
             orderBy: desc(users.updatedAt),
@@ -325,7 +339,7 @@ export const searchUsers = async (req: AuthenticatedRequest, res: Response) => {
                     term ? or(
                         ilike(users.username, `%${term}%`),
                         ilike(users.studentId, `%${term}%`),
-                        ilike(users.studentLRN, `%${term}%`)
+                        ilike(users.studentLRN, `%${term}%`),
                     ) : undefined
                 ),
                 orderBy: desc(users.updatedAt)
@@ -363,6 +377,10 @@ export const updateUser = async (req: AuthenticatedRequest, res: Response) => {
             studentLRN: z.string().min(1).optional(),
             studentStrand: userStrandSchema.optional(),
             studentSection: z.string().min(1).optional(),
+            employeeId: z.preprocess(
+                (value) => value === "" ? null : value,
+                z.string().trim().regex(/^\d{4}-\d{4}-ICP$/).nullable().optional(),
+            ),
             password: z.string().min(6).optional(),
             currentPassword: z.string().min(1).optional(),
         });
@@ -372,6 +390,7 @@ export const updateUser = async (req: AuthenticatedRequest, res: Response) => {
         
         const body = updateUserSchema.parse(req.body ?? {});
         if (body.email) body.email = body.email.trim().toLowerCase();
+        if (typeof body.employeeId === "string") body.employeeId = body.employeeId.trim().toUpperCase();
         const rawPassword = body.password;
         const safeBody = { ...body };
         delete safeBody.password;
@@ -384,6 +403,14 @@ export const updateUser = async (req: AuthenticatedRequest, res: Response) => {
         if (!existingUser) {
             return res.status(404).json({ message: "User not found" });
         }
+        if (body.employeeId !== undefined) {
+            if (existingUser.role !== "admin") {
+                return res.status(400).json({ message: "Employee IDs can only be set for admin accounts." });
+            }
+            if (body.employeeId !== null && !isValidEmployeeId(body.employeeId)) {
+                return res.status(400).json({ message: "Employee ID must use YYYY-NNNN-ICP with a year from 2014 through the current Philippine year." });
+            }
+        }
         if (existingUser.role === "user" && (body.studentStrand !== undefined || body.studentSection !== undefined)) {
             const strand = body.studentStrand ?? existingUser.studentStrand;
             const section = body.studentSection ?? existingUser.studentSection;
@@ -392,7 +419,7 @@ export const updateUser = async (req: AuthenticatedRequest, res: Response) => {
             }
         }
         
-        const [emailConflict, officerEmailConflict, studentIdConflict, studentLRNConflict] = await Promise.all([
+        const [emailConflict, officerEmailConflict, studentIdConflict, studentLRNConflict, employeeIdConflict] = await Promise.all([
             body.email
                 ? db.query.users.findFirst({ where: and(not(eq(users.id, userId)), eq(sql`lower(${users.email})`, body.email.toLowerCase())) })
                 : null,
@@ -405,12 +432,16 @@ export const updateUser = async (req: AuthenticatedRequest, res: Response) => {
             body.studentLRN
                 ? db.query.users.findFirst({ where: and(not(eq(users.id, userId)), eq(users.studentLRN, body.studentLRN)) })
                 : null,
+            body.employeeId
+                ? db.query.users.findFirst({ where: and(not(eq(users.id, userId)), eq(users.employeeId, body.employeeId)) })
+                : null,
         ]);
         
         const duplicateFields: string[] = [];
         if (emailConflict || officerEmailConflict) duplicateFields.push("email");
         if (studentIdConflict) duplicateFields.push("studentId");
         if (studentLRNConflict) duplicateFields.push("studentLRN");
+        if (employeeIdConflict) duplicateFields.push("employeeId");
         
         if (duplicateFields.length > 0) {
             return res.status(409).json({
@@ -480,6 +511,9 @@ export const updateUser = async (req: AuthenticatedRequest, res: Response) => {
         res.status(200).json({ message: "User updated successfully", user: userWithoutPassword });
     } 
     catch (e) {
+        if (isEmployeeIdUniqueViolation(e)) {
+            return res.status(409).json({ message: "Duplicate data found for: employeeId", duplicateFields: ["employeeId"] });
+        }
         if (e instanceof z.ZodError) {
             console.error("Invalid input:", e.issues);
             return res.status(400).json({ message: "Invalid input", errors: e.issues });

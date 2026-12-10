@@ -31,6 +31,26 @@ export const sendPasswordResetOTP = async (email: string, otp: string) => {
     });
 };
 
+export const sendAccountApprovedEmail = async (role: "student" | "admin", email: string, name: string, ID: string, password: string) => {
+    return await transporter.sendMail({
+        from: env.SMTP_FROM,
+        to: email,
+        subject: "AttendScan Account Approved",
+        text: `Hello ${name},\n\nYour AttendScan account has been approved. You can now log in using your email and the following password: ${password}\n\nPlease change your password after logging in for the first time.`,
+        html: `
+            <h2>AttendScan Account Approved</h2>
+            <p>Hello ${name},</p>
+            <p>Your AttendScan account has been approved. </p>
+            <p>Credentials:</p>
+            <ul>
+                <li><strong>${role === "student" ? "Student ID" : "Employee ID"}:</strong> ${ID}</li>
+                <li><strong>Password:</strong> ${password}</li>
+            </ul>
+            <p>Please log in at https:www.attendscan.app/${role === "student" ? "student" : "admin"}-login</p>
+        `,
+    });
+};
+
 export const sendEmailUpdateEmail = async (email: string, name: string) => {
     return await transporter.sendMail({
         from: env.SMTP_FROM,
@@ -112,9 +132,11 @@ export const sendOfficerAccountCreatedEmail = async (
     email: string,
     fullName: string,
     employeeId: string,
+    password: string,
 ) => {
     const safeName = escapeHtml(fullName);
     const safeEmployeeId = escapeHtml(employeeId);
+    const safePassword = escapeHtml(password);
     const subject = "AttendScan Attendance Officer Account";
     const text = [
         `Hello ${fullName},`,
@@ -127,7 +149,8 @@ export const sendOfficerAccountCreatedEmail = async (
         <p>Hello ${safeName},</p>
         <p>An Attendance Officer account has been created for you.</p>
         <p>Your Employee ID is <strong>${safeEmployeeId}</strong>.</p>
-        <p>Your administrator will provide your initial password separately.</p>
+        <p>Your initial password is <strong>${safePassword}</strong>.</p>
+        <p>Please log in at https://www.attendscan.app/officer-login</p>
     `;
 
     if (env.RESEND_API_KEY) {

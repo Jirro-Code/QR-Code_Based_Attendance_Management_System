@@ -65,16 +65,12 @@ export const loginAttendanceOfficer = async (req: Request, res: Response) => {
         const officer = await db.query.attendanceOfficers.findFirst({
             where: eq(attendanceOfficers.employeeId, employeeId),
         });
-
-        if (!officer) {
-            await recordSecurityAttempt({
-                deviceId,
-                ipAddress: req.ip ?? req.socket.remoteAddress ?? null,
-                action: "login",
-                result: "failure",
-            });
-            return res.status(401).json({ message: "Invalid Employee ID or password." });
+        
+        
+        if (!officer) {            
+            return res.status(401).json({ message: "Employee ID not found." });
         }
+        
         const now = new Date();
         if (officer.loginLockedUntil && officer.loginLockedUntil > now) {
             return res.status(423).json({
@@ -82,6 +78,7 @@ export const loginAttendanceOfficer = async (req: Request, res: Response) => {
                 lockedUntil: officer.loginLockedUntil.toISOString(),
             });
         }
+        
         if (!(await comparePassword(req.body.password, officer.password))) {
             const attempts = officer.loginLastFailedAt && now.getTime() - officer.loginLastFailedAt.getTime() < 4 * 24 * 60 * 60 * 1000
                 ? officer.loginFailedAttempts + 1
@@ -102,7 +99,7 @@ export const loginAttendanceOfficer = async (req: Request, res: Response) => {
                 result: lockedUntil ? "blocked" : "failure",
             });
             return res.status(lockedUntil ? 423 : 401).json({
-                message: lockedUntil ? `Too many incorrect login attempts. Try again in ${lockMinutes} minutes.` : "Invalid Employee ID or password.",
+                message: lockedUntil ? `Too many incorrect login attempts. Try again in ${lockMinutes} minutes.` : "Invalid Password.",
                 ...(lockedUntil ? { lockedUntil: lockedUntil.toISOString() } : {}),
             });
         }
@@ -114,10 +111,10 @@ export const loginAttendanceOfficer = async (req: Request, res: Response) => {
         const access = getOfficerEventAccessState(assignedEvents);
         if (access.accessibleEvents.length === 0) {
             const nextAccess = access.nextAccessAt
-                ? ` Your next access begins ${formatOfficerAccessTime(access.nextAccessAt)} PHT.`
-                : " Contact the administrator if you believe this is incorrect.";
+                ? ` Your next access begins ${formatOfficerAccessTime(access.nextAccessAt)}.`
+                : "You currently have no assigned events.";
             return res.status(403).json({
-                message: `Officer access is only available from one hour before an assigned event until it ends.${nextAccess}`,
+                message: `${nextAccess}`,
                 nextAccessAt: access.nextAccessAt?.toISOString() ?? null,
             });
         }
@@ -130,17 +127,20 @@ export const loginAttendanceOfficer = async (req: Request, res: Response) => {
             isActive: true,
         });
         res.cookie("token", token, officerCookieOptions);
+        
         await db.update(attendanceOfficers).set({
             loginFailedAttempts: 0,
             loginLockedUntil: null,
             loginLastFailedAt: null,
         }).where(eq(attendanceOfficers.id, officer.id));
+        
         await recordSecurityAttempt({
             deviceId,
             ipAddress: req.ip ?? req.socket.remoteAddress ?? null,
             action: "login",
             result: "success",
         });
+
         return res.status(200).json({ message: "Login successful", officer: asPublicOfficer(officer) });
     } catch (error) {
         console.error("Error logging in attendance officer:", error);
@@ -237,36 +237,39 @@ export const createAttendanceOfficer = async (req: Request, res: Response) => {
             return res.status(400).json({ message: "Employee ID must use YYYY-NNNN-ICP with a year from 2014 through the current Philippine year." });
         }
         const normalizedEmail = email.trim().toLowerCase();
-        const hashedPassword = await hashPassword(password);
+        
         const [officer] = await db.transaction(async (tx) => {
             await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`application:${normalizedEmail}`})::bigint)`);
             if (await hasOfficerEmailConflict(tx, normalizedEmail)) throw new Error("OFFICER_EMAIL_CONFLICT");
             return tx.insert(attendanceOfficers).values({
                 fullName: fullName.trim(),
                 email: normalizedEmail,
-                password: hashedPassword,
+                password: await hashPassword(password.trim()),
                 employeeId,
             }).returning();
         });
         let notificationStatus: "sent" | "failed" = "sent";
         let notificationError: string | undefined;
         try {
-            const result = await sendOfficerAccountCreatedEmail(officer!.email, officer!.fullName, officer!.employeeId);
+            const result = await sendOfficerAccountCreatedEmail(officer!.email, officer!.fullName, officer!.employeeId, password.trim());
             if (result.rejected.some((recipient) => recipient.toLowerCase() === officer!.email.toLowerCase())) {
                 throw new Error("The email provider rejected the officer address.");
             }
-        } catch (error) {
+        } 
+        catch (error) {
             notificationStatus = "failed";
             notificationError = error instanceof Error ? error.message : "Officer notification email failed.";
             console.error(`Unable to send officer account notification for ${officer!.id}:`, error);
         }
+        
         return res.status(201).json({
             message: "Attendance officer created.",
             officer: asPublicOfficer(officer!),
             notificationStatus,
             notificationError,
         });
-    } catch (error) {
+    } 
+    catch (error) {
         if (error instanceof Error && error.message === "OFFICER_EMAIL_CONFLICT") {
             return res.status(409).json({ message: "This email address is already associated with an account or application." });
         }

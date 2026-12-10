@@ -21,6 +21,10 @@ const updateUserSchema = z.object({
     studentLRN: z.string().optional(),
     studentStrand: userStrandSchema.optional(),
     studentSection: z.string().optional(),
+    employeeId: z.preprocess(
+        (value) => value === "" ? null : value,
+        z.string().regex(/^\d{4}-\d{4}-ICP$/, "Invalid Employee ID format.").nullable().optional(),
+    ),
     password: z.string().min(6, "Password must be at least 6 characters long").optional(),
     currentPassword: z.string().min(1, "Current password is required").optional()
 });

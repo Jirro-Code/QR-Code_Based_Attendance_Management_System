@@ -53,6 +53,56 @@ describe("Authentication Tests", () => {
                 role: testAdmin.role
             });
         });
+
+        it("allows an admin to set an Employee ID and use it instead of email to log in", async () => {
+            const { testAdmin, testAdminPassword, adminToken } = await createTestUser();
+            const { testAdmin: secondAdmin } = await createTestUser();
+            const currentPhtYear = new Intl.DateTimeFormat("en", {
+                timeZone: "Asia/Manila",
+                year: "numeric",
+            }).format(new Date());
+            const employeeId = `${currentPhtYear}-${String(Date.now() % 10000).padStart(4, "0")}-ICP`;
+
+            await request(app)
+                .put(`/api/users/update/${testAdmin.id}`)
+                .set("Cookie", buildAuthCookie(adminToken))
+                .field("employeeId", employeeId)
+                .expect(200);
+
+            const loginResponse = await request(app)
+                .post("/api/auth/login")
+                .send(buildAdminLoginBody(employeeId, testAdminPassword))
+                .expect(201);
+            expect(loginResponse.body.user).toMatchObject({ employeeId, role: "admin" });
+
+            await request(app)
+                .post("/api/auth/login")
+                .send(buildAdminLoginBody(testAdmin.email, testAdminPassword))
+                .expect(404);
+
+            await request(app)
+                .put(`/api/users/update/${secondAdmin.id}`)
+                .set("Cookie", buildAuthCookie(adminToken))
+                .field("employeeId", employeeId)
+                .expect(409);
+
+            await request(app)
+                .put(`/api/users/update/${secondAdmin.id}`)
+                .set("Cookie", buildAuthCookie(adminToken))
+                .field("employeeId", `2013-1234-ICP`)
+                .expect(400);
+
+            const clearIdResponse = await request(app)
+                .put(`/api/users/update/${testAdmin.id}`)
+                .set("Cookie", buildAuthCookie(adminToken))
+                .field("employeeId", "")
+                .expect(200);
+            expect(clearIdResponse.body.user.employeeId).toBeNull();
+            await request(app)
+                .post("/api/auth/login")
+                .send(buildAdminLoginBody(testAdmin.email, testAdminPassword))
+                .expect(201);
+        });
         
         it("should clear the auth cookie on logout", async () => {
             const { testUser, testUserPassword } = await createTestUser();
@@ -140,11 +190,7 @@ describe("Authentication Tests", () => {
             
             const response = await request(app)
                 .post("/api/auth/login")
-                .send({
-                    role: "admin",
-                    email: testAdmin.email,
-                    password: "wrongpassword"
-                })
+                .send(buildAdminLoginBody(testAdmin.email, "wrongpassword"))
                 .expect(401);
             
             console.log("Login Response:", response.body);
@@ -200,11 +246,7 @@ describe("Authentication Tests", () => {
         it("should return an error for non-existing admin", async () => {
             const response = await request(app)
                 .post("/api/auth/login")
-                .send({
-                    role: "admin",
-                    email: "none@example.com",
-                    password: "wrongpassword"
-                })
+                .send(buildAdminLoginBody("none@example.com", "wrongpassword"))
                 .expect(404);
             
             console.log("Login Response:", response.body);
@@ -225,18 +267,17 @@ describe("Authentication Tests", () => {
             expect(response.body).toHaveProperty("message", "User not found");
         })
         
-        it("should return an error for invalid admin email format", async () => {
+        it("should return an error for an invalid admin Employee ID format", async () => {
             const response = await request(app)
                 .post("/api/auth/login")
                 .send({
                     role: "admin",
-                    email: "invalid-email",
+                    employeeId: "invalid-id",
                     password: "wrongpassword"
                 })
                 .expect(400);
             
-            console.log("Login Response:", response.body);
-            expect(response.body.details[0].message).toBe("Invalid email address");
+            expect(response.body.message).toContain("Employee ID");
         })
         
         it("should return an error for invalid student ID format", async () => {
@@ -280,7 +321,7 @@ describe("Authentication Tests", () => {
             expect(response.body).toHaveProperty("error", "Validation failed");
         })
         
-        it("should return an error for missing admin email", async () => {
+        it("should return an error for missing admin Employee ID", async () => {
             const response = await request(app)
                 .post("/api/auth/login")
                 .send({

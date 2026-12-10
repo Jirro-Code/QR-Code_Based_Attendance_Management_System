@@ -29,9 +29,9 @@ export const buildUserLoginBody = (studentId: string, password: string) => ({
     password
 });
 
-export const buildAdminLoginBody = (email: string, password: string) => ({
+export const buildAdminLoginBody = (employeeId: string, password: string) => ({
     role: "admin" as const,
-    email,
+    employeeId,
     password
 });
 

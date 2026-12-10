@@ -19,7 +19,7 @@ export const users = pgTable("users", {
     id: uuid("id").primaryKey().defaultRandom(),
     profilePictureUrl: varchar("profile_picture_url", { length: 500 }).unique(),
     username: varchar("username", { length: 255 }).notNull(),
-    adminUsername: varchar("admin_username", { length: 255 }),
+    employeeId: varchar("employee_id", { length: 13 }).unique(),
     email: varchar("email", { length: 255 }).notNull().unique(),
     password: varchar("password", { length: 255 }).notNull(),
     role: userRoles().notNull(),
@@ -39,13 +39,11 @@ export const users = pgTable("users", {
     loginLastFailedAt: timestamp("login_last_failed_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
-}, (table) => [
-    uniqueIndex("users_admin_username_lower_unique").on(sql`lower(${table.adminUsername})`),
-]);
+});
 
 export const studentApplications = pgTable("student_applications", {
     id: uuid("id").primaryKey().defaultRandom(),
-    completeName: varchar("complete_name", { length: 255 }).notNull(),
+    username: varchar("username", { length: 255 }).notNull(),
     email: varchar("email", { length: 255 }).notNull(),
     password: varchar("password", { length: 255 }).notNull(),
     studentId: varchar("student_id", { length: 13 }).notNull(),
@@ -66,14 +64,16 @@ export const studentApplications = pgTable("student_applications", {
     rejectionEmailLastError: text("rejection_email_last_error"),
     submittedAt: timestamp("submitted_at", { withTimezone: true }).notNull().defaultNow(),
 }, (table) => [
-    index("student_applications_status_submitted_idx").on(table.status, table.submittedAt),
+    uniqueIndex("student_applications_email_unique")
+    .on(sql`lower(${table.email})`)
+    .where(sql`${table.status} = 'pending'`),
 ]);
 
 export const adminApplications = pgTable("admin_applications", {
     id: uuid("id").primaryKey().defaultRandom(),
-    completeName: varchar("complete_name", { length: 255 }).notNull(),
     username: varchar("username", { length: 255 }).notNull(),
     email: varchar("email", { length: 255 }).notNull(),
+    employeeId: varchar("employeeId", { length: 13 }).notNull(),
     password: varchar("password", { length: 255 }).notNull(),
     profilePictureUrl: varchar("profile_picture_url", { length: 500 }).unique(),
     idPictureUrl: varchar("id_picture_url", { length: 500 }).unique(),
@@ -89,7 +89,9 @@ export const adminApplications = pgTable("admin_applications", {
     rejectionEmailLastError: text("rejection_email_last_error"),
     submittedAt: timestamp("submitted_at", { withTimezone: true }).notNull().defaultNow(),
 }, (table) => [
-    index("admin_applications_status_submitted_idx").on(table.status, table.submittedAt),
+    uniqueIndex("admin_applications_email_unique")
+    .on(sql`lower(${table.email})`)
+    .where(sql`${table.status} = 'pending'`),
 ]);
 
 
@@ -174,6 +176,22 @@ export const events = pgTable("events", {
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull()
 });
+
+export const eventSpecification = pgTable("event_specification", {
+    id: uuid("id").primaryKey().defaultRandom(),
+    eventId: uuid("event").references(() => events.id, {
+        onDelete: "cascade",
+    }).notNull(),
+    institution: boolean("institution").default(false),
+    ict: boolean("ict").default(false),
+    hrcto: boolean("hrcto").default(false),
+    gas: boolean("gas").default(false),
+    humss: boolean("humss").default(false),
+    abm: boolean("abm").default(false),
+    stem: boolean("stem").default(false),
+    aad: boolean("aad").default(false),
+})
+
 
 export const attendanceOfficers = pgTable("attendance_officers", {
     id: uuid("id").primaryKey().defaultRandom(),

@@ -226,6 +226,7 @@ export const getAllArchivedEventWithAttendance = async (_req: AuthenticatedReque
 export const getAttendanceMonths = async (req: AuthenticatedRequest, res: Response) => {
     try {
         const rosterFilter = getAttendanceFilterCondition(req.query);
+        
         const rows = await db.select({
             eventId: attendance.eventId,
             eventDate: events.eventDate,
@@ -234,6 +235,7 @@ export const getAttendanceMonths = async (req: AuthenticatedRequest, res: Respon
             .innerJoin(users, eq(users.id, attendance.userId))
             .where(and(activeAttendanceCondition, rosterFilter));
         const grouped = new Map<string, { eventIds: Set<string>; attendanceCount: number }>();
+        
         for (const row of rows) {
             const key = row.eventDate.slice(0, 7);
             const entry = grouped.get(key) ?? { eventIds: new Set<string>(), attendanceCount: 0 };
@@ -241,6 +243,7 @@ export const getAttendanceMonths = async (req: AuthenticatedRequest, res: Respon
             entry.attendanceCount += 1;
             grouped.set(key, entry);
         }
+        
         return res.status(200).json({
             months: [...grouped.entries()].map(([key, value]) => {
                 const parts = key.split("-").map(Number);

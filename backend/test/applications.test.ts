@@ -347,7 +347,7 @@ describe("Registration applications", () => {
         expect(createdAdmin?.profilePictureUrl).not.toBe(adminApplication?.idPictureUrl);
         await request(app)
             .post("/api/auth/login")
-            .send({ role: "admin", email: fields.email, password: fields.password })
+            .send({ role: "admin", employeeId: fields.email, password: fields.password })
             .expect(201);
 
         const duplicateCheck = await request(app)
