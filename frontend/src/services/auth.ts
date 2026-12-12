@@ -7,8 +7,9 @@ export type LoginPayload =
 export const login = async (payload: LoginPayload) => {
     const request = () => apiFetch("/auth/login", {
         method: "POST",
-        body: JSON.stringify(payload)
+        body: JSON.stringify(payload),
     });
+    
     
     try {
         const response = await request();
