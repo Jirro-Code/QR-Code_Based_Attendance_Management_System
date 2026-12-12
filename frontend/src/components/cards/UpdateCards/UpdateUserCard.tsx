@@ -205,7 +205,7 @@ export const UpdateUserCard = ({ student, onUpdated, setShowNotification, onSetN
         handleUpdate(formData);
     }
 
-    const color = student.isArchived ? "gray-500" : "blue-800";
+    const color = student.isArchived ? "gray-500" : "blue-900";
 
     return (
         <div onClick={onClose} className="fixed inset-0 bg-black/40 flex flex-col items-center justify-center z-50 p-4">

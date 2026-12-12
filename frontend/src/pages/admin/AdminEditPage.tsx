@@ -149,7 +149,7 @@ export const AdminEditPage = () => {
             const response = await updateUser(admin.id!, {
                 username: fullName,
                 firstName: firstName.trim(),
-                middleName: middleName.trim(),
+                middleName: middleName.trim() || "",
                 lastName: lastName.trim(),
                 employeeId: normalizedEmployeeId || null,
                 email,
