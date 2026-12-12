@@ -7,8 +7,10 @@ export const APPLICATION_SUBMISSION_LIMIT = 5;
 type ApplicationTransaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
 export class ApplicationSubmissionLimitError extends Error {
-    constructor(readonly resetAt: Date) {
+    readonly resetAt: Date;
+    constructor(resetAt: Date) {
         super("The daily application submission limit has been reached.");
+        this.resetAt = resetAt;
     }
 }
 

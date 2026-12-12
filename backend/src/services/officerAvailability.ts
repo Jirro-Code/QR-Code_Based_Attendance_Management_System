@@ -11,8 +11,10 @@ export type OfficerSchedule = {
 };
 
 export class OfficerAvailabilityConflictError extends Error {
-    constructor(public readonly officerIds: string[]) {
+    readonly officerIds: string[];
+    constructor(officerIds: string[]) {
         super("One or more attendance officers already have an overlapping event assignment.");
+        this.officerIds = officerIds;
     }
 }
 

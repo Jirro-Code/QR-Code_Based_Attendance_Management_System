@@ -100,8 +100,10 @@ const getApplicationImages = (req: Request) => {
 
 
 class DuplicateAccountError extends Error {
-    constructor(readonly duplicateFields: string[]) {
+    readonly duplicateFields: string[];
+    constructor(duplicateFields: string[]) {
         super(`A registered account already uses: ${duplicateFields.join(", ")}.`);
+        this.duplicateFields = duplicateFields;
     }
 }
 

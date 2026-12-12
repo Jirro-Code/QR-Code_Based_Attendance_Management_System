@@ -15,8 +15,10 @@ const MAX_EVENTS_PER_LOCATION_DAY = 3;
 type EventTransaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
 class EventRequestError extends Error {
-    constructor(message: string, public readonly status: number) {
+    readonly status: number;
+    constructor(message: string, status: number) {
         super(message);
+        this.status = status;
     }
 }
 
