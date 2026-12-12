@@ -16,6 +16,7 @@ import { z } from "zod";
 import { generateProfilePictureSASUrl } from "../services/azureBlob.ts";
 import { io } from "../index.ts";
 import { sendOfficerAccountCreatedEmail } from "../services/email.ts";
+import { isStrandAllowedForEvent } from "../services/eventSpecification.ts";
 
 const isProduction = process.env.NODE_ENV === "production";
 const officerCookieOptions = {
@@ -121,7 +122,7 @@ export const loginAttendanceOfficer = async (req: Request, res: Response) => {
 
         const token = await generateToken({
             id: officer.id,
-            username: officer.fullName,
+            username: officer.username,
             email: officer.email,
             role: "officer",
             isActive: true,
@@ -169,7 +170,7 @@ export const getOfficerManagementList = async (req: AuthenticatedRequest, res: R
         const conditions = [eq(attendanceOfficers.isArchived, archived)];
         if (search) {
             conditions.push(or(
-                ilike(attendanceOfficers.fullName, `%${search}%`),
+                ilike(attendanceOfficers.username, `%${search}%`),
                 ilike(attendanceOfficers.email, `%${search}%`),
                 ilike(attendanceOfficers.employeeId, `%${search}%`),
             )!);
@@ -207,7 +208,7 @@ export const getAvailableOfficerCandidates = async (req: AuthenticatedRequest, r
         const officers = await db.select().from(attendanceOfficers).where(and(
             eq(attendanceOfficers.isArchived, false),
             search ? or(
-                ilike(attendanceOfficers.fullName, `%${search}%`),
+                ilike(attendanceOfficers.username, `%${search}%`),
                 ilike(attendanceOfficers.email, `%${search}%`),
                 ilike(attendanceOfficers.employeeId, `%${search}%`),
             ) : undefined,
@@ -232,7 +233,7 @@ export const getAvailableOfficerCandidates = async (req: AuthenticatedRequest, r
 
 export const createAttendanceOfficer = async (req: Request, res: Response) => {
     try {
-        const { fullName, email, password, employeeId } = req.body;
+        const { username, firstName, middleName, lastName, email, password, employeeId } = req.body;
         if (!isValidEmployeeId(employeeId)) {
             return res.status(400).json({ message: "Employee ID must use YYYY-NNNN-ICP with a year from 2014 through the current Philippine year." });
         }
@@ -242,7 +243,10 @@ export const createAttendanceOfficer = async (req: Request, res: Response) => {
             await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`application:${normalizedEmail}`})::bigint)`);
             if (await hasOfficerEmailConflict(tx, normalizedEmail)) throw new Error("OFFICER_EMAIL_CONFLICT");
             return tx.insert(attendanceOfficers).values({
-                fullName: fullName.trim(),
+                username: username.trim(),
+                firstName: firstName.trim(),
+                middleName: middleName.trim(),
+                lastName: lastName.trim(),
                 email: normalizedEmail,
                 password: await hashPassword(password.trim()),
                 employeeId,
@@ -251,7 +255,7 @@ export const createAttendanceOfficer = async (req: Request, res: Response) => {
         let notificationStatus: "sent" | "failed" = "sent";
         let notificationError: string | undefined;
         try {
-            const result = await sendOfficerAccountCreatedEmail(officer!.email, officer!.fullName, officer!.employeeId, password.trim());
+            const result = await sendOfficerAccountCreatedEmail(officer!.email, officer!.username, officer!.employeeId, password.trim());
             if (result.rejected.some((recipient) => recipient.toLowerCase() === officer!.email.toLowerCase())) {
                 throw new Error("The email provider rejected the officer address.");
             }
@@ -282,12 +286,15 @@ export const createAttendanceOfficer = async (req: Request, res: Response) => {
 export const updateAttendanceOfficer = async (req: Request, res: Response) => {
     try {
         const id = z.uuid().parse(req.params.id);
-        const { fullName, email, password, employeeId } = req.body;
+        const { username, firstName, middleName, lastName, email, password, employeeId } = req.body;
         if (employeeId !== undefined && !isValidEmployeeId(employeeId)) {
             return res.status(400).json({ message: "Employee ID must use YYYY-NNNN-ICP with a year from 2014 through the current Philippine year." });
         }
         const updates: Partial<typeof attendanceOfficers.$inferInsert> = { updatedAt: new Date() };
-        if (fullName !== undefined) updates.fullName = fullName.trim();
+        if (username !== undefined) updates.username = username;
+        if (firstName !== undefined) updates.firstName = firstName;
+        if (middleName !== undefined) updates.middleName = middleName;
+        if (lastName !== undefined) updates.lastName = lastName;
         if (email !== undefined) updates.email = email.trim().toLowerCase();
         if (employeeId !== undefined) updates.employeeId = employeeId;
         if (password !== undefined) updates.password = await hashPassword(password);
@@ -357,7 +364,7 @@ export const getEventOfficerAssignments = async (req: AuthenticatedRequest, res:
         if (!event) return res.status(404).json({ message: "Event not found." });
         const assignments = await db.select({
             id: attendanceOfficers.id,
-            fullName: attendanceOfficers.fullName,
+            username: attendanceOfficers.username,
             email: attendanceOfficers.email,
             employeeId: attendanceOfficers.employeeId,
             assignedAt: eventAttendanceOfficers.assignedAt,
@@ -462,6 +469,10 @@ export const getOfficerStudent = async (req: OfficerAuthenticatedRequest, res: R
             eq(users.isArchived, false),
         )).limit(1);
         if (!student) return res.status(404).json({ message: "Active student not found." });
+        if (!student.studentStrand) return res.status(409).json({ message: "This student has no strand." });
+        if (!(await isStrandAllowedForEvent(eventId, student.studentStrand))) {
+            return res.status(403).json({ message: "This event is not open to the student's strand." });
+        }
         return res.status(200).json({
             student: {
                 ...student,
@@ -484,9 +495,13 @@ export const checkOfficerAttendance = async (req: OfficerAuthenticatedRequest, r
         if (!requireOfficerEvent(req, eventId)) return res.status(403).json({ message: "This event is not currently assigned to you." });
         const student = await db.query.users.findFirst({
             where: and(eq(users.id, userId), eq(users.role, "user"), eq(users.isArchived, false)),
-            columns: { id: true },
+            columns: { id: true, studentStrand: true },
         });
         if (!student) return res.status(404).json({ message: "Active student not found." });
+        if (!student.studentStrand) return res.status(409).json({ message: "This student has no strand." });
+        if (!(await isStrandAllowedForEvent(eventId, student.studentStrand))) {
+            return res.status(403).json({ message: "This event is not open to the student's strand." });
+        }
         const record = await db.query.attendance.findFirst({
             where: and(eq(attendance.eventId, eventId), eq(attendance.userId, userId)),
             columns: { id: true, isArchived: true, isArchivedByStudent: true, isArchivedByEvent: true },
@@ -510,9 +525,13 @@ export const markOfficerAttendance = async (req: OfficerAuthenticatedRequest, re
         if (!isEventOngoing(event)) return res.status(409).json({ message: "Attendance can only be marked while the event is ongoing." });
         const student = await db.query.users.findFirst({
             where: and(eq(users.id, userId), eq(users.role, "user"), eq(users.isArchived, false)),
-            columns: { id: true },
+            columns: { id: true, studentStrand: true },
         });
         if (!student) return res.status(404).json({ message: "Active student not found." });
+        if (!student.studentStrand) return res.status(409).json({ message: "This student has no strand." });
+        if (!(await isStrandAllowedForEvent(eventId, student.studentStrand))) {
+            return res.status(403).json({ message: "This event is not open to the student's strand." });
+        }
         const attendedAt = new Date();
         const [record] = await db.insert(attendance).values({
             eventId,

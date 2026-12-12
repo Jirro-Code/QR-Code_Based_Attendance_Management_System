@@ -36,6 +36,9 @@ type ApplicationStatus = "pending" | "approved" | "rejected";
 
 const studentSubmissionSchema = z.object({
     username: z.string().trim().min(2).max(255),
+    firstName: z.string().trim().min(2).max(255),
+    middleName: z.string().trim().max(255).optional(),
+    lastName: z.string().trim().min(2).max(255),
     email: z.email().transform((email) => email.trim().toLowerCase()),
     password: z.string().min(6).max(128),
     confirmPassword: z.string().min(6).max(128),
@@ -57,8 +60,11 @@ const studentDuplicateFieldsSchema = z.object({
 
 const adminSubmissionSchema = z.object({
     username: z.string().trim().min(3).max(255),
+    firstName: z.string().trim().min(2).max(255),
+    middleName: z.string().trim().max(255).optional(),
+    lastName: z.string().trim().min(2).max(255),
     email: z.email().transform((email) => email.trim().toLowerCase()),
-    employeeId: z.string().regex(/^\d{4}-\d{4}-ICP$/),
+    employeeId: z.string().regex(/^ICPSMB-\d{4}-\d{4}$/),
     password: z.string().min(6).max(128),
     confirmPassword: z.string().min(6).max(128),
 });
@@ -440,6 +446,9 @@ export const submitStudentApplication = async (req: Request, res: Response) => {
                 idPictureUrl = await uploadApplicationIdPicture(idPicture);
                 const [created] = await tx.insert(studentApplications).values({
                     username: application.username,
+                    firstName: application.firstName,
+                    middleName: application.middleName,
+                    lastName: application.lastName,
                     email: application.email,
                     password: application.password,
                     studentId: application.studentId,
@@ -557,6 +566,9 @@ export const submitAdminApplication = async (req: Request, res: Response) => {
                 idPictureUrl = await uploadApplicationIdPicture(idPicture);
                 const [created] = await tx.insert(adminApplications).values({
                     username: application.username,
+                    firstName: application.firstName,
+                    middleName: application.middleName,
+                    lastName: application.lastName,
                     email: application.email,
                     employeeId: application.employeeId,
                     password: application.password,
@@ -741,6 +753,9 @@ export const approveApplication = async (req: AuthenticatedRequest, res: Respons
 
                 const [created] = await tx.insert(users).values({
                     username: application.username,
+                    firstName: application.firstName,
+                    middleName: application.middleName,
+                    lastName: application.lastName,
                     email: application.email,
                     password: hashedPassword,
                     role: "user",
@@ -787,6 +802,9 @@ export const approveApplication = async (req: AuthenticatedRequest, res: Respons
 
             const [created] = await tx.insert(users).values({
                 username: application.username,
+                firstName: application.firstName,
+                middleName: application.middleName,
+                lastName: application.lastName,
                 email: application.email,
                 password: hashedPassword,
                 employeeId: application.employeeId,

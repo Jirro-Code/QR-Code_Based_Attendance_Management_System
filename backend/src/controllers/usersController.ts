@@ -372,6 +372,9 @@ export const updateUser = async (req: AuthenticatedRequest, res: Response) => {
         
         const updateUserSchema = z.object({
             username: z.string().min(1).optional(),
+            firstName: z.string().min(1).optional(),
+            middleName: z.string().optional(),
+            lastName: z.string().min(1).optional(),
             email: z.string().email().optional(),
             studentId: z.string().min(1).optional(),
             studentLRN: z.string().min(1).optional(),
@@ -379,7 +382,7 @@ export const updateUser = async (req: AuthenticatedRequest, res: Response) => {
             studentSection: z.string().min(1).optional(),
             employeeId: z.preprocess(
                 (value) => value === "" ? null : value,
-                z.string().trim().regex(/^\d{4}-\d{4}-ICP$/).nullable().optional(),
+                z.string().trim().regex(/^ICPSMB-\d{4}-\d{4}$/).nullable().optional(),
             ),
             password: z.string().min(6).optional(),
             currentPassword: z.string().min(1).optional(),

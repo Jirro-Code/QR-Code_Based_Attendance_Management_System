@@ -1,11 +1,13 @@
 import type {Response} from "express";
 import type {AuthenticatedRequest} from "../middlewares/authToken.ts";
-import {events, eventLocations, users, attendance, attendanceOfficers, eventAttendanceOfficers} from "../db/schema.ts";
 import {db} from "../db/connections.ts";
-import { eq, desc, and, or, ilike, inArray, gte, lt, sql } from "drizzle-orm";
+import {events, eventLocations, users, attendance, attendanceOfficers, eventAttendanceOfficers, eventSpecification} from "../db/schema.ts";
+import { eq, desc, and, or, ilike, inArray, gte, lt, sql, isNull } from "drizzle-orm";
 import { z } from "zod";
 import { isEventOngoing } from "../services/eventSchedule.ts";
 import { assertOfficerAvailability, OfficerAvailabilityConflictError } from "../services/officerAvailability.ts";
+import { saveEventSpecification } from "../services/eventSpecification.ts"; 
+
 
 const DEFAULT_EVENT_LOCATIONS = ["Penthouse", "ICP Gym"];
 const MAX_EVENTS_PER_LOCATION_DAY = 3;
@@ -127,13 +129,13 @@ const lockEventSlot = async (tx: EventTransaction, location: string, eventDate: 
 };
 
 const assertSlotAvailable = async (
-    tx: EventTransaction,
-    location: string,
-    eventDate: string,
-    eventStartTime: string | null,
-    eventEndTime: string | null,
-    excludeId?: string,
-) => {
+        tx: EventTransaction,
+        location: string,
+        eventDate: string,
+        eventStartTime: string | null,
+        eventEndTime: string | null,
+        excludeId?: string,
+    ) => {
     await lockEventSlot(tx, location, eventDate);
     const conditions = [
         sql`lower(regexp_replace(btrim(${events.eventLocation}), '[[:space:]]+', ' ', 'g')) = ${locationKey(location)}`,
@@ -184,7 +186,7 @@ const respondToEventError = (error: unknown, res: Response, fallback: string) =>
 
 export const createEvent = async (req: AuthenticatedRequest, res: Response) => {
     try {
-        const { officerIds = [], ...eventData } = req.body;
+        const { officerIds = [], specification, ...eventData } = req.body;
         const [newEvent] = await db.transaction(async (tx) => {
             const eventLocation = await ensureEventLocation(tx, eventData.eventLocation);
             const lateTime = eventData.lateTime ?? eventData.eventStartTime;
@@ -198,8 +200,9 @@ export const createEvent = async (req: AuthenticatedRequest, res: Response) => {
                 lateTime,
                 createdBy: req.user!.id,
             }).returning();
+            const savedSpecification = await saveEventSpecification(tx, event!.id, specification); // BAGO
             if (officerIds.length) await syncEventOfficerAssignments(tx, event!.id, officerIds, req.user!.id);
-            return [event];
+            return [{ ...event!, specification: savedSpecification }];
         });
         
         res.status(201).json({message: "Event created successfully", event: newEvent});
@@ -267,7 +270,10 @@ export const getEventById = async (req: AuthenticatedRequest, res: Response) => 
             return res.status(404).json({message: "Event not found"});
         }
         
-        res.status(200).json({message: "Event retrieved successfully", event: event[0]});
+        const [specification] = await db.select().from(eventSpecification)
+            .where(eq(eventSpecification.eventId, eventId)).limit(1);
+        
+        res.status(200).json({message: "Event retrieved successfully", event: { ...event[0], specification: specification ?? null }});
     }
     catch(e){
         if(e instanceof z.ZodError){
@@ -278,6 +284,65 @@ export const getEventById = async (req: AuthenticatedRequest, res: Response) => 
         res.status(500).json({message: "Error fetching event"});
     }
 };
+
+
+const strandColumns = {
+    ICT: eventSpecification.ict,
+    HRCTO: eventSpecification.hrcto,
+    GAS: eventSpecification.gas,
+    HUMSS: eventSpecification.humss,
+    ABM: eventSpecification.abm,
+    STEM: eventSpecification.stem,
+    AAD: eventSpecification.aad,
+};
+
+const listStudentEvents = async (req: AuthenticatedRequest, res: Response, isArchived: boolean) => {
+    try {
+        const studentId = String(req.params.studentId);
+        const [student] = await db.select({ id: users.id, strand: users.studentStrand })
+            .from(users).where(eq(users.studentId, studentId)).limit(1);
+
+        if (!student) return res.status(404).json({ message: "Student not found." });
+        if (!student.strand) return res.status(409).json({ message: "This student has no strand." });
+
+
+        const studentEvents = await db.select({
+            id: events.id,
+            eventName: events.eventName,
+            eventDescription: events.eventDescription,
+            eventDate: events.eventDate,
+            eventStartTime: events.eventStartTime,
+            lateTime: events.lateTime,
+            eventEndTime: events.eventEndTime,
+            endedAt: events.endedAt,
+            eventLocation: events.eventLocation,
+            createdAt: events.createdAt,
+            updatedAt: events.updatedAt,
+            isArchived: events.isArchived,
+            creator: users.username,
+        }).from(events)
+            .leftJoin(users, eq(events.createdBy, users.id))
+            .leftJoin(eventSpecification, eq(eventSpecification.eventId, events.id))
+            .where(and(
+                eq(events.isArchived, isArchived),
+                or(
+                    isNull(eventSpecification.id),
+                    eq(eventSpecification.institution, true),
+                    eq(strandColumns[student.strand], true),
+                ),
+            ))
+            .orderBy(desc(events.eventDate));
+
+        return res.json({ events: studentEvents });
+    } catch (error) {
+        console.error("Error fetching student events:", error);
+        return res.status(500).json({ message: "Error fetching student events" });
+    }
+};
+
+export const getStudentEvents = (req: AuthenticatedRequest, res: Response) =>
+    listStudentEvents(req, res, false);
+
 
 export const searchEvents = async (req: AuthenticatedRequest, res: Response) => {
     try{
@@ -327,7 +392,7 @@ export const searchEvents = async (req: AuthenticatedRequest, res: Response) => 
 export const updateEvent = async (req: AuthenticatedRequest, res: Response) => {
     try {
         const eventId = z.string().parse(req.params.id);
-        const { officerIds, ...eventUpdates } = req.body;
+        const { officerIds, specification, ...eventUpdates } = req.body; // BINAGO
         const [updatedEvent] = await db.transaction(async (tx) => {
             const [existingEvent] = await tx.select().from(events).where(eq(events.id, eventId)).for("update");
             if (!existingEvent) return [];
@@ -395,6 +460,8 @@ export const updateEvent = async (req: AuthenticatedRequest, res: Response) => {
                 updatedAt: new Date(),
             }).where(eq(events.id, eventId)).returning();
             if (!updated) return [];
+            
+            if (specification !== undefined) await saveEventSpecification(tx, eventId, specification);
             if (officerIds !== undefined) await syncEventOfficerAssignments(tx, eventId, officerIds, req.user!.id);
             const [creator] = await tx.select({ username: users.username }).from(users).where(eq(users.id, updated.createdBy));
             return [{ ...updated, creator: creator?.username ?? "" }];

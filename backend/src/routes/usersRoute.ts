@@ -16,6 +16,9 @@ const searchSchema = z.object({
 
 const updateUserSchema = z.object({
     username: z.string().optional(),
+    firstName: z.string().min(1, "First name must be at least 1 character long").optional(),
+    middleName: z.string().optional(),
+    lastName: z.string().min(1, "Last name must be at least 1 character long").optional(),
     email: z.email("Invalid email address").optional(),
     studentId: z.string().optional(),
     studentLRN: z.string().optional(),
@@ -23,7 +26,7 @@ const updateUserSchema = z.object({
     studentSection: z.string().optional(),
     employeeId: z.preprocess(
         (value) => value === "" ? null : value,
-        z.string().regex(/^\d{4}-\d{4}-ICP$/, "Invalid Employee ID format.").nullable().optional(),
+        z.string().regex(/^ICPSMB-\d{4}-\d{4}$/, "Invalid Employee ID format.").nullable().optional(),
     ),
     password: z.string().min(6, "Password must be at least 6 characters long").optional(),
     currentPassword: z.string().min(1, "Current password is required").optional()

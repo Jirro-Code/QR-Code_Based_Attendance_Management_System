@@ -34,7 +34,7 @@ const verifyOtpSchema = z.object({
 
 router.post("/login", validateBody(loginSchema), loginUser);
 router.post("/officer/login", validateBody(z.object({
-    employeeId: z.string().regex(/^\d{4}-\d{4}-ICP$/, "Invalid Employee ID format."),
+    employeeId: z.string().regex(/^ICPSMB-\d{4}-\d{4}$/, "Invalid Employee ID format."),
     password: z.string().min(1, "Password is required"),
 })), loginAttendanceOfficer);
 router.post("/logout", logoutUser);

@@ -38,16 +38,22 @@ const candidateQuery = z.object({
     return fields.every((field) => field === undefined) || fields.every((field) => field !== undefined);
 }, "Provide a complete event schedule to filter officer availability.");
 const createOfficerSchema = z.object({
-    fullName: z.string().trim().min(2).max(255),
+    username: z.string().trim().min(2).max(255),
+    firstName: z.string().trim().min(2).max(255),
+    middleName: z.string().trim().max(255).optional(),
+    lastName: z.string().trim().min(2).max(255),
     email: z.email(),
     password: z.string().min(6),
-    employeeId: z.string().length(13),
+    employeeId: z.string().length(16),
 });
 const updateOfficerSchema = z.object({
-    fullName: z.string().trim().min(2).max(255).optional(),
+    username: z.string().trim().min(2).max(255).optional(),
+    firstName: z.string().trim().min(2).max(255).optional(),
+    middleName: z.string().trim().max(255).optional(),
+    lastName: z.string().trim().min(2).max(255).optional(),
     email: z.email().optional(),
     password: z.string().min(6).optional(),
-    employeeId: z.string().length(13).optional(),
+    employeeId: z.string().length(16).optional(),
 }).refine((value) => Object.keys(value).length > 0, "Provide at least one field to update.");
 const officerIdsSchema = z.object({
     ids: z.array(z.uuid()).min(1).refine((value) => new Set(value).size === value.length, "Officer IDs must be unique."),

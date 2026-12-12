@@ -6,6 +6,9 @@ import { eq, desc, and, or, gte, lt, sql, inArray } from "drizzle-orm";
 import { z } from "zod";
 import { io } from "../index.ts";
 import { isEventOngoing, isLateAttendance } from "../services/eventSchedule.ts";
+import { isStrandAllowedForEvent } from "../services/eventSpecification.ts";
+
+
 
 export const checkAttendance = async (req: AuthenticatedRequest, res: Response) => {
     try{
@@ -27,6 +30,14 @@ export const checkAttendance = async (req: AuthenticatedRequest, res: Response) 
         if (!eventExist) {
             return res.status(404).json({message: "Event not found"});
         }
+
+        if (!userExist.studentStrand) {
+            return res.status(409).json({ message: "This student has no strand." });
+        }
+        if (!(await isStrandAllowedForEvent(eventId, userExist.studentStrand))) {
+            return res.status(403).json({ message: "This event is not open to the student's strand." });
+        }
+
         if (!isEventOngoing(eventExist)) {
             return res.status(409).json({ message: "Attendance can only be marked while the event is ongoing." });
         }
@@ -96,6 +107,13 @@ export const markAttendance = async (req: AuthenticatedRequest, res: Response) =
         if (!eventExist) {
             return res.status(404).json({message: "Event not found"});
         }
+        if (!studentExist.studentStrand) {
+            return res.status(409).json({ message: "This student has no strand." });
+        }
+        if (!(await isStrandAllowedForEvent(eventId, studentExist.studentStrand))) {
+            return res.status(403).json({ message: "This event is not open to the student's strand." });
+        }
+        
         const attendedAt = new Date();
         if (!isEventOngoing(eventExist, attendedAt)) {
             return res.status(409).json({ message: "Attendance can only be marked while the event is ongoing." });
@@ -108,7 +126,7 @@ export const markAttendance = async (req: AuthenticatedRequest, res: Response) =
         }).onConflictDoNothing().returning();
         if (!newAttendance) return res.status(409).json({ message: "Attendance already marked for this user and event." });
         
-        // Emit a socket event to notify the user that their attendance has been marked
+        
         io.to(`userId-${userId}`).emit("attendance:marked", {
             message: `New attendance recorded for ${eventExist.eventName}.`,
             eventId,

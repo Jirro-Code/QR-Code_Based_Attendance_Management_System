@@ -1,6 +1,7 @@
 import Router from "express";
 import { authAdminToken, authToken } from "../middlewares/authToken.ts";
 import { validateQuery, validateBody, validateParams} from "../middlewares/validation.ts";
+import { specificationSchema } from "../services/eventSpecification.ts";
 import z from "zod";
 import {
     createEvent,
@@ -21,6 +22,7 @@ import {
     unarchiveEvents,
     unarchiveEvent,
     updateEvent,
+    getStudentEvents
 } from "../controllers/eventsController.ts";
 
 const router = Router();
@@ -36,6 +38,7 @@ const createEventSchema = z.object({
     lateTime: eventTimeSchema.optional(),
     eventLocation: z.string().trim().min(2, "Event location must be at least 2 characters long").max(255),
     officerIds: z.array(z.uuid()).refine((ids) => new Set(ids).size === ids.length, "Officer IDs must be unique.").optional(),
+    specification: specificationSchema.optional()
 });
 
 
@@ -48,6 +51,7 @@ const updateEventSchema = z.object({
     lateTime: eventTimeSchema.optional(),
     eventLocation: z.string().trim().min(2, "Event location must be at least 2 characters long").max(255).optional(),
     officerIds: z.array(z.uuid()).refine((ids) => new Set(ids).size === ids.length, "Officer IDs must be unique.").optional(),
+    specification: specificationSchema.optional()
 });
 
 
@@ -73,12 +77,14 @@ const eventSearchSchema = z.object({
     search: z.string().trim().min(1, "Search term must be at least 1 character long"),
 });
 
-router.use(authToken);
+router.use( authToken );
+router.get("/student/:studentId", getStudentEvents);
 router.get("/months", getEventMonths);
 router.get("/month", validateQuery(monthSchema), getEventsForMonth);
 router.get("/eventId/:id", validateParams(uuidSchema), getEventById);
 router.get("/all", getAllEvents);
 router.get("/search", validateQuery(searchSchema), searchEvents);
+
 
 router.use( authAdminToken );
 router.get("/active/search", validateQuery(eventSearchSchema), searchActiveEvents);

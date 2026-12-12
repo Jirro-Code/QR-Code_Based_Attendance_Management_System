@@ -4,7 +4,7 @@ const getCurrentPhtYear = () => Number(new Intl.DateTimeFormat("en", {
 }).format(new Date()));
 
 export const isValidEmployeeId = (employeeId: string) => {
-    const match = /^(\d{4})-(\d{4})-ICP$/.exec(employeeId);
+    const match = /^ICPSMB-(\d{4})-\d{4}$/.exec(employeeId);
     if (!match) return false;
     const year = Number(match[1]);
     return year >= 2014 && year <= getCurrentPhtYear();
