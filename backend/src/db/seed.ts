@@ -14,6 +14,8 @@ const seedAdmin = async () => {
     // Create admin
     await db.insert(users).values({
       username: "Jirro Admin",
+      firstName: "Jirro",
+      lastName: "Admin",
       email: "fake46@gmail.com",
       password: adminPassword,
       role: "admin",
