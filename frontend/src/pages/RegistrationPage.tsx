@@ -317,6 +317,7 @@ const RegistrationFormPage = ({ kind }: { kind: RegistrationKind }) => {
                                     type="text"
                                     placeholder="Middle name"
                                     name="middleName"
+                                    isRequired={false}
                                     value={form.middleName}
                                     onChange={handleTextChange("middleName")}
                                     error={fieldError("middle name")}
