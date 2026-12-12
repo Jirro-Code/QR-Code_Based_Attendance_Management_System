@@ -16,6 +16,7 @@ vi.mock("../../src/services/email.ts", () => ({
         accepted: [email],
         rejected: [],
     })),
+    sendAccountApprovedEmail: vi.fn(async () => ({ accepted: ["test@example.com"], rejected: [] })),
     sendApplicationRejectionEmail: vi.fn(async () => ({ accepted: ["test@example.com"], rejected: [] })),
     sendOfficerAccountCreatedEmail: vi.fn(async (email: string) => ({
         accepted: [email],

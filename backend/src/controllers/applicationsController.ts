@@ -196,29 +196,8 @@ const sendApplicationEmail = async ( type: ApplicationType, applicationId: strin
 };
 
 
-const hasRegisteredEmail = async (tx: ApplicationTransaction, email: string) => {
-    const normalized = email.toLowerCase();
-
-    if (await hasAccountEmailConflict(tx, normalized)) return true;
-
-    const [student] = await tx.select({ id: studentApplications.id })
-        .from(studentApplications)
-        .where(and(
-            eq(sql`lower(${studentApplications.email})`, normalized),
-            eq(studentApplications.status, "pending"),
-        ))
-        .limit(1);
-    if (student) return true;
-
-    const [admin] = await tx.select({ id: adminApplications.id })
-        .from(adminApplications)
-        .where(and(
-            eq(sql`lower(${adminApplications.email})`, normalized),
-            eq(adminApplications.status, "pending"),
-        ))
-        .limit(1);
-    return Boolean(admin);
-};
+const hasRegisteredEmail = (tx: ApplicationTransaction, email: string) =>
+    hasAccountEmailConflict(tx, email.toLowerCase());
 
 const hasDuplicateEmployeeId = async (tx: Parameters<Parameters<typeof db.transaction>[0]>[0], employeeId: string) => {
     const [user] = await tx.select({ id: users.id }).from(users).where(eq(users.employeeId, employeeId)).limit(1);
@@ -226,6 +205,30 @@ const hasDuplicateEmployeeId = async (tx: Parameters<Parameters<typeof db.transa
 };
 
 type ApplicationTransaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
+const BCRYPT_HASH = /^\$2[aby]\$\d{2}\$.{53}$/;
+
+// Applications now store a bcrypt hash. Rows submitted before that change still hold plain text,
+// so approval hashes those once instead of copying plain text into users.password.
+const toStoredPassword = (stored: string) => BCRYPT_HASH.test(stored) ? Promise.resolve(stored) : hashPassword(stored);
+
+const findPreviousSubmission = (deviceId: string, idempotencyKey: string) =>
+    db.query.applicationSubmissions.findFirst({
+        where: and(
+            eq(applicationSubmissions.deviceId, deviceId),
+            eq(applicationSubmissions.idempotencyKey, idempotencyKey),
+        ),
+    });
+
+class SelfApprovalError extends Error {}
+
+const assertNotSelfReview = async (tx: ApplicationTransaction, reviewerId: string, tokenEmail: string | undefined, applicantEmail: string) => {
+    const applicant = applicantEmail.trim().toLowerCase();
+    if (tokenEmail && tokenEmail.trim().toLowerCase() === applicant) throw new SelfApprovalError();
+    const [reviewer] = await tx.select({ email: users.email }).from(users).where(eq(users.id, reviewerId)).limit(1);
+    if (reviewer && reviewer.email.trim().toLowerCase() === applicant) throw new SelfApprovalError();
+};
+
 
 class IdempotencyKeyConflictError extends Error {}
 
@@ -292,19 +295,10 @@ const getApplicationRequestMetadata = (req: Request, res: Response) => {
 
 const findStudentDuplicateFields = async (tx: ApplicationTransaction, application: Pick<z.infer<typeof studentSubmissionSchema>, "email" | "studentId" | "studentLRN">) => {
     const duplicateFields: string[] = [];
-    const pending = eq(studentApplications.status, "pending");
 
     if (await hasRegisteredEmail(tx, application.email)) duplicateFields.push("email");
-
-    if (
-        await tx.query.users.findFirst({ where: eq(users.studentId, application.studentId), columns: { id: true } }) ||
-        await tx.query.studentApplications.findFirst({ where: and(eq(studentApplications.studentId, application.studentId), pending), columns: { id: true } })
-    ) duplicateFields.push("student ID");
-
-    if (
-        await tx.query.users.findFirst({ where: eq(users.studentLRN, application.studentLRN), columns: { id: true } }) ||
-        await tx.query.studentApplications.findFirst({ where: and(eq(studentApplications.studentLRN, application.studentLRN), pending), columns: { id: true } })
-    ) duplicateFields.push("LRN");
+    if (await tx.query.users.findFirst({ where: eq(users.studentId, application.studentId), columns: { id: true } })) duplicateFields.push("student ID");
+    if (await tx.query.users.findFirst({ where: eq(users.studentLRN, application.studentLRN), columns: { id: true } })) duplicateFields.push("LRN");
 
     return duplicateFields;
 };
@@ -313,11 +307,9 @@ const findAdminDuplicateFields = async (tx: ApplicationTransaction, application:
     const duplicateFields: string[] = [];
 
     if (await hasRegisteredEmail(tx, application.email)) duplicateFields.push("email");
-
     if (
         await hasDuplicateEmployeeId(tx, application.employeeId) ||
-        await tx.query.attendanceOfficers.findFirst({ where: eq(attendanceOfficers.employeeId, application.employeeId), columns: { id: true } }) ||
-        await tx.query.adminApplications.findFirst({ where: and(eq(adminApplications.employeeId, application.employeeId), eq(adminApplications.status, "pending")), columns: { id: true } })
+        await tx.query.attendanceOfficers.findFirst({ where: eq(attendanceOfficers.employeeId, application.employeeId), columns: { id: true } })
     ) duplicateFields.push("employee ID");
 
     return duplicateFields;
@@ -414,6 +406,13 @@ export const submitStudentApplication = async (req: Request, res: Response) => {
 
     const requestMetadata = getApplicationRequestMetadata(req, res);
     if ("error" in requestMetadata) return res.status(400).json({ message: requestMetadata.error });
+    const previousSubmission = await findPreviousSubmission(requestMetadata.deviceId, requestMetadata.idempotencyKey);
+    if (previousSubmission) {
+        if (previousSubmission.applicationType !== "student") {
+            return res.status(409).json({ message: "This submission key has already been used for a different application." });
+        }
+        return res.status(200).json({ message: "This application was already submitted." });
+    }
 
     let duplicateFields: string[];
     try {
@@ -430,6 +429,8 @@ export const submitStudentApplication = async (req: Request, res: Response) => {
         });
     }
 
+
+    const passwordHash = await hashPassword(application.password);
 
     let profilePictureUrl: string | null = null;
     let idPictureUrl: string | null = null;
@@ -450,7 +451,7 @@ export const submitStudentApplication = async (req: Request, res: Response) => {
                     middleName: application.middleName,
                     lastName: application.lastName,
                     email: application.email,
-                    password: application.password,
+                    password: passwordHash,
                     studentId: application.studentId,
                     studentLRN: application.studentLRN,
                     studentStrand: application.studentStrand,
@@ -538,6 +539,13 @@ export const submitAdminApplication = async (req: Request, res: Response) => {
 
     const requestMetadata = getApplicationRequestMetadata(req, res);
     if ("error" in requestMetadata) return res.status(400).json({ message: requestMetadata.error });
+    const previousSubmission = await findPreviousSubmission(requestMetadata.deviceId, requestMetadata.idempotencyKey);
+    if (previousSubmission) {
+        if (previousSubmission.applicationType !== "admin") {
+            return res.status(409).json({ message: "This submission key has already been used for a different application." });
+        }
+        return res.status(200).json({ message: "This application was already submitted." });
+    }
 
     let duplicateFields: string[];
     try {
@@ -550,6 +558,8 @@ export const submitAdminApplication = async (req: Request, res: Response) => {
     if (duplicateFields.length) {
         return res.status(409).json({ message: `A registered account already uses: ${duplicateFields.join(", ")}.`, duplicateFields });
     }
+
+    const passwordHash = await hashPassword(application.password);
 
     let profilePictureUrl: string | null = null;
     let idPictureUrl: string | null = null;
@@ -571,7 +581,7 @@ export const submitAdminApplication = async (req: Request, res: Response) => {
                     lastName: application.lastName,
                     email: application.email,
                     employeeId: application.employeeId,
-                    password: application.password,
+                    password: passwordHash,
                     profilePictureUrl,
                     idPictureUrl,
                 }).returning({ id: adminApplications.id, status: adminApplications.status });
@@ -738,6 +748,7 @@ export const approveApplication = async (req: AuthenticatedRequest, res: Respons
 
                 if (!application) throw new Error("APPLICATION_NOT_FOUND");
                 if (application.status !== "pending") throw new Error("APPLICATION_ALREADY_REVIEWED");
+                await assertNotSelfReview(tx, reviewerId, req.user?.email, application.email);
 
                 await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`application:${application.email}`})::bigint)`);
 
@@ -749,7 +760,7 @@ export const approveApplication = async (req: AuthenticatedRequest, res: Respons
                 if (await tx.query.users.findFirst({ where: eq(users.studentLRN, application.studentLRN), columns: { id: true }, })) duplicateFields.push("LRN");
                 if (duplicateFields.length) throw new DuplicateAccountError(duplicateFields);
 
-                let hashedPassword = await hashPassword(application.password);
+                const hashedPassword = await toStoredPassword(application.password);
 
                 const [created] = await tx.insert(users).values({
                     username: application.username,
@@ -771,7 +782,7 @@ export const approveApplication = async (req: AuthenticatedRequest, res: Respons
                     role: users.role,
                 });
 
-                await sendAccountApprovedEmail("student", application.email, application.username, application.studentId, application.password).catch((error) => {
+                await sendAccountApprovedEmail("student", application.email, application.username, application.studentId).catch((error) => {
                     console.error("Error sending account approved email:", error);
                 });
 
@@ -789,6 +800,7 @@ export const approveApplication = async (req: AuthenticatedRequest, res: Respons
 
             if (!application) throw new Error("APPLICATION_NOT_FOUND");
             if (application.status !== "pending") throw new Error("APPLICATION_ALREADY_REVIEWED");
+            await assertNotSelfReview(tx, reviewerId, req.user?.email, application.email);
 
             await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`application:${application.email}`})::bigint)`);
 
@@ -798,7 +810,7 @@ export const approveApplication = async (req: AuthenticatedRequest, res: Respons
             if (await hasAccountEmailConflict(tx, application.email)) duplicateFields.push("email");
             if (duplicateFields.length) throw new DuplicateAccountError(duplicateFields);
 
-            let hashedPassword = await hashPassword(application.password);
+            const hashedPassword = await toStoredPassword(application.password);
 
             const [created] = await tx.insert(users).values({
                 username: application.username,
@@ -818,7 +830,7 @@ export const approveApplication = async (req: AuthenticatedRequest, res: Respons
                 role: users.role,
             });
 
-            await sendAccountApprovedEmail("admin", application.email, application.username, application.employeeId, application.password).catch((error) => {
+            await sendAccountApprovedEmail("admin", application.email, application.username, application.employeeId).catch((error) => {
                 console.error("Error sending account approved email:", error);
             });
 
@@ -836,6 +848,9 @@ export const approveApplication = async (req: AuthenticatedRequest, res: Respons
     catch (error) {
         if (error instanceof Error && error.message === "APPLICATION_NOT_FOUND") {
             return res.status(404).json({ message: "Application not found." });
+        }
+        if (error instanceof SelfApprovalError) {
+            return res.status(403).json({ message: "You cannot approve your own application." });
         }
         if (error instanceof Error && error.message === "APPLICATION_ALREADY_REVIEWED") {
             return res.status(409).json({ message: "Only pending applications can be approved." });

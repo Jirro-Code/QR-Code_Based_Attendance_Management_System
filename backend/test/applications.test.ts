@@ -18,8 +18,12 @@ import { buildAuthCookie, clearDatabase, createTestUser } from "./setup/dbHelper
 
 const png = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
 
+const adminEmployeeId = () => `ICPSMB-${new Date().getFullYear()}-${String(Math.floor(Math.random() * 10_000)).padStart(4, "0")}`;
+
 const studentForm = (overrides: Record<string, string> = {}) => ({
-    completeName: "Taylor Student",
+    username: `student-${randomUUID()}`,
+    firstName: "Taylor",
+    lastName: "Student",
     email: `student-${Date.now()}-${Math.random()}@example.com`,
     password: "student-password-123",
     confirmPassword: "student-password-123",
@@ -140,7 +144,9 @@ describe("Registration applications", () => {
         expect(await db.select().from(studentApplications)).toHaveLength(2);
 
         await db.insert(users).values({
-            username: fields.completeName,
+            username: fields.username,
+            firstName: fields.firstName,
+            lastName: fields.lastName,
             email: fields.email,
             password: await hashPassword("registered-student-password"),
             role: "user",
@@ -178,7 +184,9 @@ describe("Registration applications", () => {
         });
 
         const adminFields = {
-            completeName: "Unique Conflict Admin",
+            firstName: "Unique",
+            lastName: "Conflict Admin",
+            employeeId: adminEmployeeId(),
             username: `unique-conflict-${Date.now()}`,
             email: `unique-conflict-${Date.now()}@example.com`,
             password: "admin-password-123",
@@ -191,6 +199,7 @@ describe("Registration applications", () => {
             ...adminFields,
             username: `${adminFields.username}-second`,
             email: `second-${adminFields.email}`,
+            employeeId: adminEmployeeId(),
         }).expect(409);
         expect(adminConflict.body).toMatchObject({
             message: "Duplicate value detected for: ID picture.",
@@ -200,6 +209,8 @@ describe("Registration applications", () => {
         const { adminToken } = await createTestUser();
         await db.insert(users).values({
             username: "Profile Picture Conflict",
+            firstName: "Profile",
+            lastName: "Conflict",
             email: "profile-picture-conflict@example.com",
             password: await hashPassword("registered-account-password"),
             role: "user",
@@ -215,7 +226,9 @@ describe("Registration applications", () => {
         });
 
         await db.insert(users).values({
-            username: studentApplication!.completeName,
+            username: studentApplication!.username,
+            firstName: studentApplication!.firstName,
+            lastName: studentApplication!.lastName,
             email: studentApplication!.email,
             password: await hashPassword("duplicate-student-account-password"),
             role: "user",
@@ -241,7 +254,9 @@ describe("Registration applications", () => {
         }
 
         const adminFields = {
-            completeName: "Daily Limit Admin",
+            firstName: "Daily",
+            lastName: "Limit Admin",
+            employeeId: adminEmployeeId(),
             username: `daily-limit-${randomUUID()}`,
             email: `daily-limit-${randomUUID()}@example.com`,
             password: "admin-password-123",
@@ -280,7 +295,9 @@ describe("Registration applications", () => {
             const options = { deviceCookie, idempotencyKey: randomUUID() };
             if (index % 2 === 0) return submitStudentApplication(studentForm(), options);
             return submitAdminApplication({
-                completeName: `Concurrent Admin ${index}`,
+                firstName: "Concurrent",
+                lastName: `Admin ${index}`,
+                employeeId: adminEmployeeId(),
                 username: `concurrent-${randomUUID()}`,
                 email: `concurrent-${randomUUID()}@example.com`,
                 password: "admin-password-123",
@@ -313,18 +330,20 @@ describe("Registration applications", () => {
     it("creates admin access only after an active administrator approves the application", async () => {
         const { adminToken } = await createTestUser();
         const fields = {
-            completeName: "Approved Admin",
+            firstName: "Approved",
+            lastName: "Admin",
+            employeeId: adminEmployeeId(),
             username: `approved-admin-${Date.now()}`,
             email: `approved-admin-${Date.now()}@example.com`,
             password: "approved-admin-password",
             confirmPassword: "approved-admin-password",
         };
         const submitted = await submitAdminApplication(fields).expect(201);
-        await submitAdminApplication({ ...fields, completeName: "Another Pending Candidate" }).expect(201);
+        await submitAdminApplication({ ...fields, firstName: "Another", lastName: "Pending Candidate", employeeId: adminEmployeeId() }).expect(201);
 
         const pendingApplicantCheck = await request(app)
             .get("/api/applications/check-registered-accounts")
-            .query({ type: "admin", email: fields.email, username: fields.username })
+            .query({ type: "admin", email: fields.email, employeeId: fields.employeeId })
             .expect(200);
         expect(pendingApplicantCheck.body.duplicateFields).toEqual([]);
 
@@ -339,15 +358,16 @@ describe("Registration applications", () => {
         const [adminApplication] = await db.select().from(adminApplications)
             .where(eq(adminApplications.id, submitted.body.application.id));
         expect(createdAdmin).toMatchObject({
-            username: fields.completeName,
-            adminUsername: fields.username,
+            username: fields.username,
+            firstName: fields.firstName,
+            lastName: fields.lastName,
             role: "admin",
             profilePictureUrl: adminApplication!.profilePictureUrl,
         });
         expect(createdAdmin?.profilePictureUrl).not.toBe(adminApplication?.idPictureUrl);
         await request(app)
             .post("/api/auth/login")
-            .send({ role: "admin", employeeId: fields.email, password: fields.password })
+            .send({ role: "admin", employeeId: fields.employeeId, password: fields.password })
             .expect(201);
 
         const duplicateCheck = await request(app)
@@ -355,23 +375,26 @@ describe("Registration applications", () => {
             .query({
                 type: "admin",
                 email: fields.email.toUpperCase(),
-                username: fields.username.toUpperCase(),
+                employeeId: fields.employeeId,
             })
             .expect(200);
-        expect(duplicateCheck.body.duplicateFields).toEqual(["email", "username"]);
+        expect(duplicateCheck.body.duplicateFields).toEqual(["email", "employee ID"]);
 
-        const duplicateUsername = await submitAdminApplication({
+        const duplicateEmployeeId = await submitAdminApplication({
             ...fields,
-            completeName: "Another Candidate",
+            firstName: "Another",
+            lastName: "Candidate",
             email: `another-admin-${Date.now()}@example.com`,
         }).expect(409);
-        expect(duplicateUsername.body.duplicateFields).toContain("username");
+        expect(duplicateEmployeeId.body.duplicateFields).toContain("employee ID");
     });
 
     it("prevents self-approval of an admin application, then supports rejection email retry and safe deletion", async () => {
         const { testAdmin, adminToken } = await createTestUser();
         const fields = {
-            completeName: "Candidate Admin",
+            firstName: "Candidate",
+            lastName: "Admin",
+            employeeId: adminEmployeeId(),
             username: `candidate-${Date.now()}`,
             email: `candidate-${Date.now()}@example.com`,
             password: "admin-password-123",
@@ -425,7 +448,7 @@ describe("Registration applications", () => {
         expect(vi.mocked(deleteApplicationProfilePicture)).toHaveBeenCalledWith(originalProfilePictureUrl);
         expect(vi.mocked(sendApplicationRejectionEmail)).toHaveBeenCalledWith(
             fields.email,
-            fields.completeName,
+            fields.username,
             "Admin",
             "Please upload a clearer administrator ID.",
         );

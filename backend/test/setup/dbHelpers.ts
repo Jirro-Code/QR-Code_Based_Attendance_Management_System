@@ -42,6 +42,8 @@ export const createTestUser = async (userData: Partial<NewUser> = {}) => {
         email: `testuser_${Date.now()}_${Math.floor(Math.random() * 100)}@example.com`,
         password: await hashPassword("testUser"),
         role: "user" as const,
+        firstName: "Test",
+        lastName: "User",
         studentId: `${new Date().getFullYear()}-${String(Math.floor(Math.random() * 10000)).padStart(4, "0")}-ICP`,
         studentLRN: `${String(Math.floor(Math.random() * 1000000000000)).padStart(12, "0")}`,
         studentStrand: "ICT" as const,
@@ -64,6 +66,8 @@ export const createTestUser = async (userData: Partial<NewUser> = {}) => {
         email: `testadmin_${Date.now()}_${Math.floor(Math.random() * 100)}@example.com`,
         password: await hashPassword("testAdmin"),
         role: "admin" as const,
+        firstName: "Test",
+        lastName: "Admin",
         ...userData
     };
     
@@ -90,6 +94,8 @@ export const createMultipleUser = async (userData: Partial<NewUser>, userCount: 
             email: `testuser_${Date.now()}_${Math.floor(Math.random() * 100)}@example.com`,
             password: await hashPassword(`testUser ${i}`),
             role: "user" as const,
+            firstName: "Test",
+            lastName: "User",
             studentId: `${new Date().getFullYear()}-${String(Math.floor(Math.random() * 10000)).padStart(4, "0")}-ICP`,
             studentLRN: `${String(Math.floor(Math.random() * 1000000000000)).padStart(12, "0")}`,
             studentStrand: "ICT" as const,
@@ -119,6 +125,8 @@ export const createMultipleUser = async (userData: Partial<NewUser>, userCount: 
             email: `testadmin_${Date.now()}_${Math.floor(Math.random() * 100)}@example.com`,
             password: await hashPassword(`testAdmin ${i}`),
             role: "admin" as const,
+            firstName: "Test",
+            lastName: "Admin",
             studentStrand: "ICT" as const,
             studentSection: "ICT-Admin",
             ...userData

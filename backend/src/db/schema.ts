@@ -69,11 +69,7 @@ export const studentApplications = pgTable("student_applications", {
     rejectionEmailAttempts: integer("rejection_email_attempts").notNull().default(0),
     rejectionEmailLastError: text("rejection_email_last_error"),
     submittedAt: timestamp("submitted_at", { withTimezone: true }).notNull().defaultNow(),
-}, (table) => [
-    uniqueIndex("student_applications_email_unique")
-    .on(sql`lower(${table.email})`)
-    .where(sql`${table.status} = 'pending'`),
-]);
+});
 
 export const adminApplications = pgTable("admin_applications", {
     id: uuid("id").primaryKey().defaultRandom(),
@@ -97,11 +93,7 @@ export const adminApplications = pgTable("admin_applications", {
     rejectionEmailAttempts: integer("rejection_email_attempts").notNull().default(0),
     rejectionEmailLastError: text("rejection_email_last_error"),
     submittedAt: timestamp("submitted_at", { withTimezone: true }).notNull().defaultNow(),
-}, (table) => [
-    uniqueIndex("admin_applications_email_unique")
-    .on(sql`lower(${table.email})`)
-    .where(sql`${table.status} = 'pending'`),
-]);
+});
 
 
 export const passwordResetOTP = pgTable("password_reset_otp", {

@@ -15,10 +15,12 @@ const currentPhtYear = () => Number(new Intl.DateTimeFormat("en", {
 const createOfficer = async (data: Partial<typeof attendanceOfficers.$inferInsert> = {}) => {
     const suffix = String(1000 + Math.floor(Math.random() * 9000));
     const [officer] = await db.insert(attendanceOfficers).values({
-        fullName: "Test Attendance Officer",
+        username: "test-officer",
+        firstName: "Test",
+        lastName: "Officer",
         email: `officer-${uuid()}@example.com`,
         password: await hashPassword("officer-password"),
-        employeeId: `${currentPhtYear()}-${suffix}-ICP`,
+        employeeId: `ICPSMB-${currentPhtYear()}-${suffix}`,
         ...data,
     }).returning();
     if (!officer) throw new Error("Unable to create test attendance officer.");
@@ -39,15 +41,18 @@ describe("attendance officer system", () => {
 
     it("validates Employee IDs, prevents duplicate identity fields, and omits passwords", async () => {
         const { adminToken, userToken } = await createTestUser();
-        const validEmployeeId = `${currentPhtYear()}-1234-ICP`;
+        const validEmployeeId = `ICPSMB-${currentPhtYear()}-1234`;
         const invalid = await request(app)
             .post("/api/officers/management")
             .set("Cookie", `token=${adminToken}`)
             .send({
-                fullName: "Officer Test",
+                username: "officer-test",
+                firstName: "Officer",
+                middleName: "",
+                lastName: "Test",
                 email: "officer@example.com",
                 password: "password1",
-                employeeId: `2013-1234-ICP`,
+                employeeId: `ICPSMB-2013-1234`,
             })
             .expect(400);
         expect(invalid.body.message).toMatch(/Employee ID/);
@@ -56,7 +61,10 @@ describe("attendance officer system", () => {
             .post("/api/officers/management")
             .set("Cookie", `token=${adminToken}`)
             .send({
-                fullName: "Officer Test",
+                username: "officer-test",
+                firstName: "Officer",
+                middleName: "",
+                lastName: "Test",
                 email: "officer@example.com",
                 password: "password1",
                 employeeId: validEmployeeId,
@@ -68,10 +76,13 @@ describe("attendance officer system", () => {
             .post("/api/officers/management")
             .set("Cookie", `token=${adminToken}`)
             .send({
-                fullName: "Duplicate Officer",
+                username: "duplicate-officer",
+                firstName: "Duplicate",
+                middleName: "",
+                lastName: "Officer",
                 email: "OFFICER@example.com",
                 password: "password1",
-                employeeId: `${currentPhtYear()}-5678-ICP`,
+                employeeId: `ICPSMB-${currentPhtYear()}-5678`,
             })
             .expect(409);
 

@@ -411,7 +411,7 @@ export const updateUser = async (req: AuthenticatedRequest, res: Response) => {
                 return res.status(400).json({ message: "Employee IDs can only be set for admin accounts." });
             }
             if (body.employeeId !== null && !isValidEmployeeId(body.employeeId)) {
-                return res.status(400).json({ message: "Employee ID must use YYYY-NNNN-ICP with a year from 2014 through the current Philippine year." });
+                return res.status(400).json({ message: "Employee ID must use ICPSMB-YYYY-NNNN with a year from 2014 through the current Philippine year." });
             }
         }
         if (existingUser.role === "user" && (body.studentStrand !== undefined || body.studentSection !== undefined)) {

@@ -46,7 +46,7 @@ export const loginUser = async (req: Request, res: Response) => {
         const adminIdentifier = req.body.role === "admin" ? String(req.body.employeeId).trim() : "";
         const isLegacyAdminEmail = req.body.role === "admin" && adminIdentifier.includes("@");
         if (req.body.role === "admin" && !isLegacyAdminEmail && !isValidEmployeeId(adminIdentifier.toUpperCase())) {
-            return res.status(400).json({ message: "Employee ID must use YYYY-NNNN-ICP with a year from 2014 through the current Philippine year." });
+            return res.status(400).json({ message: "Employee ID must use ICPSMB-YYYY-NNNN with a year from 2014 through the current Philippine year." });
         }
         if (isLegacyAdminEmail && !z.email().safeParse(adminIdentifier).success) {
             return res.status(400).json({ message: "Invalid email address." });

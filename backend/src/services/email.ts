@@ -31,20 +31,19 @@ export const sendPasswordResetOTP = async (email: string, otp: string) => {
     });
 };
 
-export const sendAccountApprovedEmail = async (role: "student" | "admin", email: string, name: string, ID: string, password: string) => {
+export const sendAccountApprovedEmail = async (role: "student" | "admin", email: string, name: string, ID: string) => {
     return await transporter.sendMail({
         from: env.SMTP_FROM,
         to: email,
         subject: "AttendScan Account Approved",
-        text: `Hello ${name},\n\nYour AttendScan account has been approved. You can now log in using your email and the following password: ${password}\n\nPlease change your password after logging in for the first time.`,
+        text: `Hello ${name},\n\nYour AttendScan account has been approved. You can now log in with your ${role === "student" ? "Student ID" : "Employee ID"} (${ID}) and the password you chose when you applied.`,
         html: `
             <h2>AttendScan Account Approved</h2>
             <p>Hello ${name},</p>
             <p>Your AttendScan account has been approved. </p>
-            <p>Credentials:</p>
+            <p>Log in with your ID and the password you chose when you applied.</p>
             <ul>
                 <li><strong>${role === "student" ? "Student ID" : "Employee ID"}:</strong> ${ID}</li>
-                <li><strong>Password:</strong> ${password}</li>
             </ul>
             <p>Please log in at https:www.attendscan.app/${role === "student" ? "student" : "admin"}-login</p>
         `,

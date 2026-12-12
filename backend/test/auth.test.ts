@@ -61,7 +61,7 @@ describe("Authentication Tests", () => {
                 timeZone: "Asia/Manila",
                 year: "numeric",
             }).format(new Date());
-            const employeeId = `${currentPhtYear}-${String(Date.now() % 10000).padStart(4, "0")}-ICP`;
+            const employeeId = `ICPSMB-${currentPhtYear}-${String(Date.now() % 10000).padStart(4, "0")}`;
 
             await request(app)
                 .put(`/api/users/update/${testAdmin.id}`)
@@ -89,7 +89,7 @@ describe("Authentication Tests", () => {
             await request(app)
                 .put(`/api/users/update/${secondAdmin.id}`)
                 .set("Cookie", buildAuthCookie(adminToken))
-                .field("employeeId", `2013-1234-ICP`)
+                .field("employeeId", `ICPSMB-2013-1234`)
                 .expect(400);
 
             const clearIdResponse = await request(app)
@@ -142,9 +142,11 @@ describe("Authentication Tests", () => {
 
         it("supports one-time OTP password reset for attendance officers", async () => {
             const email = `officer-reset-${Date.now()}@example.com`;
-            const employeeId = `${new Date().getFullYear()}-1234-ICP`;
+            const employeeId = `ICPSMB-${new Date().getFullYear()}-1234`;
             await db.insert(attendanceOfficers).values({
-                fullName: "Reset Officer",
+                username: "reset-officer",
+                firstName: "Reset",
+                lastName: "Officer",
                 email,
                 employeeId,
                 password: await hashPassword("initial-password"),

@@ -235,7 +235,7 @@ export const createAttendanceOfficer = async (req: Request, res: Response) => {
     try {
         const { username, firstName, middleName, lastName, email, password, employeeId } = req.body;
         if (!isValidEmployeeId(employeeId)) {
-            return res.status(400).json({ message: "Employee ID must use YYYY-NNNN-ICP with a year from 2014 through the current Philippine year." });
+            return res.status(400).json({ message: "Employee ID must use ICPSMB-YYYY-NNNN with a year from 2014 through the current Philippine year." });
         }
         const normalizedEmail = email.trim().toLowerCase();
         
@@ -245,7 +245,7 @@ export const createAttendanceOfficer = async (req: Request, res: Response) => {
             return tx.insert(attendanceOfficers).values({
                 username: username.trim(),
                 firstName: firstName.trim(),
-                middleName: middleName.trim(),
+                middleName: middleName?.trim() || null,
                 lastName: lastName.trim(),
                 email: normalizedEmail,
                 password: await hashPassword(password.trim()),
@@ -288,7 +288,7 @@ export const updateAttendanceOfficer = async (req: Request, res: Response) => {
         const id = z.uuid().parse(req.params.id);
         const { username, firstName, middleName, lastName, email, password, employeeId } = req.body;
         if (employeeId !== undefined && !isValidEmployeeId(employeeId)) {
-            return res.status(400).json({ message: "Employee ID must use YYYY-NNNN-ICP with a year from 2014 through the current Philippine year." });
+            return res.status(400).json({ message: "Employee ID must use ICPSMB-YYYY-NNNN with a year from 2014 through the current Philippine year." });
         }
         const updates: Partial<typeof attendanceOfficers.$inferInsert> = { updatedAt: new Date() };
         if (username !== undefined) updates.username = username;
