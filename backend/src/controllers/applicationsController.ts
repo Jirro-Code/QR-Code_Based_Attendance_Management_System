@@ -784,7 +784,7 @@ export const approveApplication = async (req: AuthenticatedRequest, res: Respons
                     role: users.role,
                 });
 
-                await sendAccountApprovedEmail("student", application.email, application.username, application.studentId).catch((error) => {
+                await sendAccountApprovedEmail("student", application.email, application.username, application.studentId, application.password).catch((error) => {
                     console.error("Error sending account approved email:", error);
                 });
 
@@ -832,7 +832,7 @@ export const approveApplication = async (req: AuthenticatedRequest, res: Respons
                 role: users.role,
             });
 
-            await sendAccountApprovedEmail("admin", application.email, application.username, application.employeeId).catch((error) => {
+            await sendAccountApprovedEmail("admin", application.email, application.username, application.employeeId, application.password).catch((error) => {
                 console.error("Error sending account approved email:", error);
             });
 
