@@ -43,11 +43,11 @@ export const AdminEditPage = () => {
                 const response = await getSelf();
                 const user = response.user as User;
                 setAdmin(user);
-                setFirstName(user.firstName);
-                setMiddleName(user.middleName);
-                setLastName(user.lastName);
+                setFirstName(user.firstName ?? "");
+                setMiddleName(user.middleName ?? "");
+                setLastName(user.lastName ?? "");
                 setEmployeeId(user.employeeId ?? "");
-                setEmail(user.email);
+                setEmail(user.email ?? "");
                 if (user.profilePictureUrl) {
                     const pictureResponse = await getProfilePictureById(user.id);
                     setPreviewUrl(pictureResponse.url as string);
@@ -191,38 +191,26 @@ export const AdminEditPage = () => {
 
                     <div>
                         <label className="block text-sm font-medium text-gray-700" htmlFor="profilePicture">Profile Picture:</label>
-                        {previewUrl ? (
-                            <div className="mt-2 flex items-center flex-col justify-center gap-3">
-                                <img src={previewUrl} alt="Selected profile" className="w-35 h-35 rounded-md object-cover ring-1 ring-gray-200" />
-                                <div className="flex gap-3 text-xs">
-                                    <button type="button" onClick={() => fileInputRef.current?.click()} className="text-blue-800 hover:underline">Change</button>
-                                </div>
-                            </div>
-                        ) : (
-                                <input
-                                    ref={fileInputRef}
-                                    className="mt-1 block w-full border border-gray-300 rounded-md shadow-sm py-2 px-3"
-                                    id="profilePicture"
-                                    type="file"
-                                    name="profilePicture"
-                                    accept="image/png,image/jpeg,image/webp"
-                                    onChange={handleFileSelected}
-                                    required
-                                />
-                            )}
-
+                        
+                        <input
+                            ref={fileInputRef}
+                            className="hidden"
+                            type="file"
+                            id="profilePicture"
+                            name="profilePicture"
+                            accept="image/png,image/jpeg,image/webp"
+                            onChange={handleFileSelected}
+                        />
+                        <div className="mt-2 flex items-center flex-col justify-center gap-3">
                             {previewUrl && (
-                                <input
-                                    ref={fileInputRef}
-                                    className="hidden"
-                                    type="file"
-                                    name="profilePicture"
-                                    accept="image/png,image/jpeg,image/webp"
-                                    onChange={handleFileSelected}
-                                />
+                                <img src={previewUrl} alt="Selected profile" className="w-35 h-35 rounded-md object-cover ring-1 ring-gray-200" />
                             )}
-
-                        <input ref={fileInputRef} className="hidden" type="file" id="profilePicture" accept="image/png,image/jpeg,image/webp" onChange={handleFileSelected} />
+                            <div className="flex gap-3 text-xs">
+                                <button type="button" onClick={() => fileInputRef.current?.click()} className="text-blue-800 hover:underline">
+                                    {previewUrl ? "Change" : "Upload picture"}
+                                </button>
+                            </div>
+                        </div>
                     </div>
 
                     <div className="grid grid-cols-1 gap-x-4 gap-y-2 sm:grid-cols-3">
@@ -232,7 +220,7 @@ export const AdminEditPage = () => {
                     </div>
                     <div>
                         <p className="mb-2 text-xs text-gray-500">Saved as: {joinName({ firstName, middleName, lastName }) || "-"}</p>
-                        <Input label="Employee ID" id="adminEmployeeId" type="text" placeholder="YYYY-NNNN-ICP" name="employeeId" value={employeeId} onChange={(event) => setEmployeeId(event.target.value.toUpperCase())} isRequired={true} error={error?.includes("Employee ID") ? error : undefined} />
+                        <Input label="Employee ID" id="adminEmployeeId" type="text" placeholder="ICPSMB-2025-0000" name="employeeId" value={employeeId} onChange={(event) => setEmployeeId(event.target.value.toUpperCase())} isRequired={true} error={error?.includes("Employee ID") ? error : undefined} />
                     </div>
                     <Input label="Email" id="adminEmail" type="email" placeholder="Email" name="email" value={email} onChange={(event) => setEmail(event.target.value)} error={error?.includes("email") ? error : undefined} />
                     <div className="relative">
