@@ -13,7 +13,7 @@ export const OfficerBulkActionCard = ({ count, archived, busy, error, onClose, o
     <div className="fixed inset-0 z-60 flex items-center justify-center bg-black/50 p-4">
         <section role="dialog" aria-modal="true" aria-labelledby="officer-action-title" className="w-full max-w-md rounded-2xl bg-white p-6 shadow-xl">
             <div className="flex items-start gap-3">
-                <span className={`rounded-full p-2 ${archived ? "bg-emerald-100 text-emerald-700" : "bg-amber-100 text-amber-700"}`}>
+                <span className={`rounded-full p-2 ${archived ? "bg-emerald-100 text-emerald-700" : "bg-red-100 text-red-700"}`}>
                     <AlertTriangle size={20} />
                 </span>
                 <div>
@@ -30,7 +30,7 @@ export const OfficerBulkActionCard = ({ count, archived, busy, error, onClose, o
             </div>
             <div className="mt-6 flex justify-end gap-3">
                 <button type="button" disabled={busy} onClick={onClose} className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50">Cancel</button>
-                <button type="button" disabled={busy} onClick={onConfirm} className={`rounded-lg px-4 py-2 text-sm font-semibold text-white disabled:opacity-50 ${archived ? "bg-emerald-700 hover:bg-emerald-800" : "bg-amber-700 hover:bg-amber-800"}`}>
+                <button type="button" disabled={busy} onClick={onConfirm} className={`rounded-lg px-4 py-2 text-sm font-semibold text-white disabled:opacity-50 ${archived ? "bg-emerald-700 hover:bg-emerald-800" : "bg-red-700 hover:bg-red-800"}`}>
                     {busy ? "Working..." : archived ? "Restore" : "Archive"}
                 </button>
             </div>

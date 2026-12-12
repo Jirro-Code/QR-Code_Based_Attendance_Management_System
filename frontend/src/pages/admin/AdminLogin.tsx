@@ -30,8 +30,8 @@ export const AdminLoginPage = () => {
                 setError("Employee ID is required.");
                 return;
             }
-            if (!identifier.includes("@") && !/^\d{4}-\d{4}-ICP$/.test(identifier)) {
-                setError("Employee ID must use YYYY-NNNN-ICP.");
+            if (!identifier.includes("@") && !/^ICPSMB-\d{4}-\d{4}$/.test(identifier)) {
+                setError("Employee ID must use the format ICPSMB-2025-0000.");
                 return;
             }
             if(form.password.length < 6){
@@ -68,7 +68,7 @@ export const AdminLoginPage = () => {
                     
                     <form onSubmit={handleSubmit} className="w-full">
                         <div className="mb-2">
-                            <Input label="Employee ID" id="employeeId" type="text" placeholder="YYYY-NNNN-ICP" onChange={handleChange} name="employeeId" value={form.employeeId} error={error?.includes("Employee ID") || error?.includes("User not found") || error?.includes("email") ? error : undefined} />
+                            <Input label="Employee ID" id="employeeId" type="text" placeholder="ICPSMB-2025-0000" onChange={handleChange} name="employeeId" value={form.employeeId} error={error?.includes("Employee ID") || error?.includes("User not found") || error?.includes("email") || error?.includes("Bad")? error : undefined} />
                         </div>
                         
                         <div className="mb-2 relative">

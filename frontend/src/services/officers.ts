@@ -2,7 +2,10 @@ import { apiFetch } from "./http";
 
 export interface AttendanceOfficer {
     id: string;
-    fullName: string;
+    username: string;
+    firstName: string;
+    middleName?: string;
+    lastName: string;
     email: string;
     employeeId: string;
     isArchived: boolean;
@@ -26,6 +29,9 @@ export interface OfficerEvent {
 export interface OfficerStudent {
     id: string;
     username: string;
+    firstName: string;
+    middleName?: string;
+    lastName: string;
     studentId: string | null;
     studentStrand: string | null;
     studentSection: string | null;
@@ -45,7 +51,10 @@ export interface OfficerAttendanceRecord {
 }
 
 export interface OfficerFormData {
-    fullName: string;
+    username: string;
+    firstName: string;
+    middleName?: string;
+    lastName: string;
     email: string;
     employeeId: string;
     password?: string;
@@ -120,7 +129,7 @@ export const getOfficerEventAttendance = async (eventId: string) => {
 
 export const getEventOfficerAssignments = async (eventId: string) => {
     const response = await apiFetch(`/officers/events/${eventId}/assignments`);
-    return response.json() as Promise<{ assignments: Pick<AttendanceOfficer, "id" | "fullName" | "email" | "employeeId">[] }>;
+    return response.json() as Promise<{ assignments: Pick<AttendanceOfficer, "id" | "username" | "email" | "employeeId">[] }>;
 };
 
 export const updateEventOfficerAssignments = async (eventId: string, officerIds: string[]) => {
@@ -128,7 +137,7 @@ export const updateEventOfficerAssignments = async (eventId: string, officerIds:
         method: "PUT",
         body: JSON.stringify({ officerIds }),
     });
-    return response.json() as Promise<{ assignments: Pick<AttendanceOfficer, "id" | "fullName" | "email" | "employeeId">[] }>;
+    return response.json() as Promise<{ assignments: Pick<AttendanceOfficer, "id" | "username" | "email" | "employeeId">[] }>;
 };
 
 export const searchOfficerCandidates = async (

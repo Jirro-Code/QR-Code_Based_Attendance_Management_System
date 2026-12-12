@@ -4,7 +4,6 @@ export type ApplicationType = "student" | "admin";
 export type ApplicationStatus = "pending" | "approved" | "rejected";
 export type DuplicateCheckFields = {
     email: string;
-    username?: string;
     studentId?: string;
     studentLRN?: string;
     employeeId?: string;
@@ -13,6 +12,9 @@ export type DuplicateCheckFields = {
 export type ApplicationRecord = {
     id: string;
     username: string;
+    firstName: string;
+    middleName?: string;
+    lastName: string;
     email: string;
     studentLRN?: string;
     studentId?: string;
@@ -58,7 +60,6 @@ export const checkRegisteredAccountDuplicates = async (
     fields: DuplicateCheckFields,
 ) => {
     const query = new URLSearchParams({ type, email: fields.email });
-    if (fields.username) query.set("username", fields.username);
     if (fields.studentId) query.set("studentId", fields.studentId);
     if (fields.studentLRN) query.set("studentLRN", fields.studentLRN);
     if (fields.employeeId) query.set("employeeId", fields.employeeId);

@@ -1,5 +1,16 @@
 import { apiFetch } from "./http";
 
+export interface EventSpecification {
+    institution: boolean;
+    ict: boolean;
+    hrcto: boolean;
+    gas: boolean;
+    humss: boolean;
+    abm: boolean;
+    stem: boolean;
+    aad: boolean;
+}
+
 export interface Event {
     eventName: string;
     eventDescription: string | null;
@@ -16,6 +27,7 @@ export interface Event {
     updatedAt: string;
     officerIds?: string[];
     attendanceCount?: number;
+    specification?: EventSpecification | null;
 }
 export interface CreateEventData {
     eventName: string;
@@ -26,6 +38,7 @@ export interface CreateEventData {
     lateTime: string;
     eventLocation: string;
     officerIds?: string[];
+    specification?: EventSpecification;
 }
 
 export type UpdateEventData = Partial<Event> & { officerIds?: string[] };
@@ -51,6 +64,14 @@ export const createEvent = async (eventData: CreateEventData) => {
         }
     });
     return response.json();
+}
+
+export const getStudentEvents = async (studentId: string) => {
+    const response = await apiFetch(`/events/student/${studentId}`, {
+        method: "GET",
+        credentials: "include",
+    });
+    return response.json() as Promise<{ events: Event[] }>;
 }
 
 export const getAllEvents = async () => {

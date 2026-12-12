@@ -144,7 +144,7 @@ const ApplicationsPage = ({ type }: { type: ApplicationType }) => {
                     ) : (
                         <ManagementTable
                             minWidth="min-w-[760px]"
-                            headers={<tr>
+                            headers={<tr className="bg-blue-900 text-gray-100">
                                 <th className="px-5 py-3"><input type="checkbox" aria-label="Select all visible applications" checked={allVisibleSelected} onChange={toggleAllVisible} disabled={busyId !== null} /></th>
                                 <th className="px-5 py-3">Applicant</th>
                                 {type === "admin" && <th className="px-5 py-3">Employee ID</th>}

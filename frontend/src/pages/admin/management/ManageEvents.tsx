@@ -348,7 +348,7 @@ export const ManageEvents = () => {
                             <p className="rounded-xl border border-slate-200 bg-white p-10 text-center text-sm text-slate-500">Loading available months...</p>
                         ) : (
                             <ManagementTable
-                                headers={<tr><th className="px-4 py-3">Month</th><th className="px-4 py-3">Events</th><th className="px-4 py-3">Actions</th></tr>}
+                                headers={<tr><th className="bg-blue-900 text-gray-100 px-4 py-3">Month</th><th className="bg-blue-900 text-gray-100 px-4 py-3">Events</th><th className="bg-blue-900 text-gray-100 px-4 py-3">Actions</th></tr>}
                                 minWidth="min-w-[600px]"
                             >
                                 {months.length === 0 ? <tr><td colSpan={3} className="px-4 py-10 text-center text-sm text-slate-500">No records found.</td></tr> : months.map((month) => (
@@ -386,11 +386,11 @@ export const ManageEvents = () => {
                                 <ManagementTable
                                     minWidth="min-w-[900px]"
                                     headers={
-                                        <tr>
+                                        <tr className="bg-blue-900 text-gray-100">
                                             <th className="w-12 px-4 py-3">
                                                 <input aria-label="Select all visible events" type="checkbox" checked={allVisibleSelected} onChange={() => { setSelectionMode(true); setSelectedEventIds(allVisibleSelected ? [] : visibleIds); if (allVisibleSelected) setSelectionMode(false); }} className="h-4 w-4 rounded border-slate-300 accent-slate-900" />
                                             </th>
-                                            <th className="px-4 py-3"><button onClick={() => toggleSort("name")} className="inline-flex items-center gap-1">Event <ArrowUpDown size={13} /></button></th>
+                                            <th className="px-4 py-3"><button onClick={() => toggleSort("name")} className=" inline-flex items-center gap-1">Event <ArrowUpDown size={13} /></button></th>
                                             <th className="px-4 py-3"><button onClick={() => toggleSort("date")} className="inline-flex items-center gap-1">Date &amp; time (PHT) <ArrowUpDown size={13} /></button></th>
                                             <th className="px-4 py-3"><button onClick={() => toggleSort("location")} className="inline-flex items-center gap-1">Location <ArrowUpDown size={13} /></button></th>
                                             <th className="px-4 py-3">Actions</th>

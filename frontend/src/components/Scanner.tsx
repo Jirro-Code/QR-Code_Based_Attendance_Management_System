@@ -124,11 +124,15 @@ export const Scanner = ({ onClose, eventId, cameras, mode = "admin", onAttendanc
                                 }
                             }
                             catch (e) {
-                                setNotificationMessage({ title: "Error", message: `${e instanceof Error ? e.message : "An unknown error occurred"}` });
+                                const isStrandError = e instanceof ApiError && (e.status === 403 || e.status === 409);
+                                setNotificationMessage({
+                                    title: isStrandError ? "Not Allowed" : "Error",
+                                    message: e instanceof Error ? e.message : "An unknown error occurred",
+                                });
                                 setShowNotification(true);
+                                setRestartScanner((prev) => !prev); 
                                 return;
                             }
-                            
                             setShowNotification(false);
                             setShowIsDetected(true);
                         }

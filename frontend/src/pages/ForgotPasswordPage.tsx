@@ -3,9 +3,9 @@ import { useUpdate } from "../hooks/useUpdate.ts";
 import { Input } from "../components/Input/Input.tsx";
 import { useNavigate, useLocation } from "react-router-dom";
 import { ApiError } from "../services/error.ts";
-import { CircleAlert, Eye, EyeOff } from "lucide-react";
-import { Header } from "../components/Header.tsx";
+import { ArrowLeft, CircleAlert, Eye, EyeOff } from "lucide-react";
 import icp from "../assets/icp.png";
+import { Navbar } from "../components/Navbar.tsx";
 
 export const ForgotPasswordPage = () => {
     useEffect(() => {
@@ -348,7 +348,12 @@ export const ForgotPasswordPage = () => {
         <div className="min-h-screen w-screen flex flex-col items-center justify-between bg-slate-100 px-4 sm:pl-15 sm:pr-15 pt-5 pb-8">
             {isFromProfile ? (
                 <div className="w-screen -mt-5">
-                    <Header title="Forgot Password" path={profilePath} />
+                    <Navbar dashPath={`${isAdmin ? "/admin-dashboard" : "/student-dashboard"}`} profilePath={`${isAdmin ? "/admin-profile" : "/student-profile"}`} />
+                    <main className="w-full max-w-4xl mx-auto flex-1 px-4 pt-4 sm:p-8">
+                        <button onClick={() => navigate(profilePath)} className="inline-flex items-center gap-2 text-sm font-medium text-slate-600 hover:text-slate-950">
+                            <ArrowLeft size={17} /> Edit profile
+                        </button>
+                    </main>
                 </div>
             ) : (
                 <div className="flex items-center">

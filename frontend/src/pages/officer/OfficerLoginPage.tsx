@@ -45,7 +45,7 @@ export const OfficerLoginPage = () => {
                     
                     <form onSubmit={handleSubmit} className="w-full">
                         <div className="mb-2">
-                            <Input label="Employee ID" id="employeeId" type="text" placeholder="YYYY-NNNN-ICP" onChange={handleChange} name="employeeId" value={form.employeeId} error={error?.includes("Employee ID") || error?.includes("User not found") || error?.includes("email") ? error : undefined} />
+                            <Input label="Employee ID" id="employeeId" type="text" placeholder="ICPSMB-2025-0000" onChange={handleChange} name="employeeId" value={form.employeeId} error={error?.includes("Employee ID") || error?.includes("User not found") || error?.includes("email") || error?.includes("Bad")? error : undefined} />
                         </div>
                         
                         <div className="mb-2 relative">

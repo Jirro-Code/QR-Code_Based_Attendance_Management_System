@@ -44,11 +44,11 @@ export const ApplicationRejectionCard = ({
                 onClick={(event) => event.stopPropagation()}
                 onSubmit={handleSubmit}
             >
-                <h2 id="application-rejection-title" className="flex items-center gap-2 text-base font-bold text-gray-900">
+                <h2 id="application-rejection-title" className="flex items-center gap-2 text-base font-bold text-red-800">
                     <MessageSquareWarning size={19} /> Reject Application
                 </h2>
                 <p className="text-sm text-gray-700">
-                    Reject <b>{applicantName}</b>&apos;s {applicationLabel} application?
+                    Reject <b className="font-bold text-red-800">{applicantName}</b>&apos;s {applicationLabel} application?
                 </p>
                 <label htmlFor="application-rejection-reason" className="text-sm font-medium text-gray-700">
                     Rejection reason <span aria-hidden="true">*</span>
@@ -78,7 +78,7 @@ export const ApplicationRejectionCard = ({
                     <button
                         type="submit"
                         disabled={isSubmitting || !reason.trim() || reason.trim().length > 2000}
-                        className="w-40 rounded bg-gray-900 px-4 py-1.5 font-bold text-white hover:bg-black disabled:cursor-not-allowed disabled:opacity-50"
+                        className="w-40 rounded bg-blue-900 px-3 py-1.5 font-bold text-white hover:bg-blue-800 disabled:cursor-not-allowed disabled:bg-gray-500"
                     >
                         {isSubmitting ? "Rejecting..." : "Confirm Rejection"}
                     </button>

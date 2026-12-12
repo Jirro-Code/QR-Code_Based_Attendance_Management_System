@@ -9,6 +9,7 @@ import { Navbar } from "../../components/Navbar";
 import { ArrowLeft } from "lucide-react";
 import { OfficerAssignmentPicker } from "../../components/OfficerAssignmentPicker";
 import { TimeInput12Hour } from "../../components/Input/TimeInput12Hour";
+import { StrandSelector, institutionSpecification } from "../../components/cards/StrandSelectionCard";
 
 const initialForm: CreateEventData = {
     eventName: "",
@@ -31,6 +32,7 @@ export const CreateEvent = () => {
     const [selectedLocation, setSelectedLocation] = useState("Penthouse");
     const [customLocation, setCustomLocation] = useState("");
     const [officerIds, setOfficerIds] = useState<string[]>([]);
+    const [specification, setSpecification] = useState(institutionSpecification);
     const [showNotification, setShowNotification] = useState(false);
     const [notificationMessage, setNotificationMessage] = useState({ title: "", message: "" });
     const {
@@ -96,6 +98,7 @@ export const CreateEvent = () => {
                 eventName: eventData.eventName.trim(),
                 eventLocation: eventData.eventLocation.trim(),
                 officerIds,
+                specification,
             });
             setNotificationMessage({
                 title: "Event created successfully",
@@ -106,10 +109,11 @@ export const CreateEvent = () => {
             setSelectedLocation("Penthouse");
             setCustomLocation("");
             setOfficerIds([]);
+            setSpecification(institutionSpecification);
             const refreshedLocations = await loadLocations();
             setLocations(refreshedLocations);
-        } catch {
-            // The event hook exposes the request error in the form.
+        } 
+        catch {
         }
     };
 
@@ -120,8 +124,8 @@ export const CreateEvent = () => {
     return (
         <div className="min-h-screen bg-slate-100 flex flex-col">
             <Navbar dashPath="/admin-dashboard" profilePath="/admin-profile" />
-            <main className="mx-auto w-full max-w-5xl flex-1 px-4 py-6 sm:px-6 sm:py-10">
-                <button onClick={() => navigate("/manage-events")} className="mb-5 inline-flex items-center gap-2 text-sm font-medium text-slate-600 hover:text-slate-950">
+            <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-6 sm:px-6 sm:py-10">
+                <button onClick={() => navigate("/manage-events")} className="mb-4 inline-flex items-center gap-2 text-sm font-medium text-slate-600 hover:text-slate-950">
                     <ArrowLeft size={17} /> Event Management
                 </button>
                 <form className="mt-4 flex min-w-0 flex-col gap-6 rounded-xl border border-slate-200 bg-white p-5 shadow-sm sm:p-8" onSubmit={(event) => void handleSubmit(event)}>
@@ -134,39 +138,46 @@ export const CreateEvent = () => {
                             {error || success}
                         </p>
                     )}
-                    <div className="grid min-w-0 gap-5 sm:grid-cols-2 lg:grid-cols-3">
-                        <Input label="Event Name" type="text" id="eventName" placeholder="Event name" name="eventName" value={eventData.eventName} onChange={handleChange} />
-                        <div>
-                            <label htmlFor="eventLocation" className="block text-sm font-medium text-slate-800">Event Location</label>
-                            <select id="eventLocation" value={selectedLocation} onChange={handleLocationChange} required className="mt-1 h-11 w-full rounded-md border border-gray-300 bg-white px-3 text-sm focus:border-slate-500 focus:outline-none focus:ring-1 focus:ring-slate-400">
-                                {locations.filter((location) => location.isDefault).map((location) => <option key={location.name} value={location.name}>{location.name}</option>)}
-                                {availableLocations.map((location) => <option key={location.id} value={location.name}>{location.name}</option>)}
-                                {!selectedLocationExists && selectedLocation !== "Others" && <option value={selectedLocation}>{selectedLocation}</option>}
-                                <option value="Others">Others</option>
-                            </select>
-                            {selectedLocation === "Others" && (
-                                <input aria-label="Custom event location" type="text" maxLength={255} required value={customLocation} onChange={handleCustomLocationChange} placeholder="Enter a new location" className="mt-2 h-11 w-full rounded-md border border-gray-300 px-3 text-sm focus:border-slate-500 focus:outline-none focus:ring-1 focus:ring-slate-400" />
-                            )}
-                            {isLoadingLocations && <p className="mt-1 text-xs text-slate-500">Loading saved locations...</p>}
+                    <div className="flex flex-col sm:flex-row gap-3">
+                        <div className="flex flex-col w-full gap-3">
+                            <div className="w-full grid gap-3 sm:grid-cols-2">
+                                <Input label="Event Name" type="text" id="eventName" placeholder="Event name" name="eventName" value={eventData.eventName} onChange={handleChange} />
+                                <div>
+                                    <label htmlFor="eventLocation" className="block text-sm font-medium text-slate-800">Event Location</label>
+                                    <select id="eventLocation" value={selectedLocation} onChange={handleLocationChange} required className="mt-1 h-11 w-full rounded-md border border-gray-300 bg-white px-3 text-sm focus:border-slate-500 focus:outline-none focus:ring-1 focus:ring-slate-400">
+                                        {locations.filter((location) => location.isDefault).map((location) => <option key={location.name} value={location.name}>{location.name}</option>)}
+                                        {availableLocations.map((location) => <option key={location.id} value={location.name}>{location.name}</option>)}
+                                        {!selectedLocationExists && selectedLocation !== "Others" && <option value={selectedLocation}>{selectedLocation}</option>}
+                                        <option value="Others">Others</option>
+                                    </select>
+                                    {selectedLocation === "Others" && (
+                                        <input aria-label="Custom event location" type="text" maxLength={255} required value={customLocation} onChange={handleCustomLocationChange} placeholder="Enter a new location" className="mt-2 h-11 w-full rounded-md border border-gray-300 px-3 text-sm focus:border-slate-500 focus:outline-none focus:ring-1 focus:ring-slate-400" />
+                                    )}
+                                    {isLoadingLocations && <p className="mt-1 text-xs text-slate-500">Loading saved locations...</p>}
+                                </div>
+                                <div className="min-w-0">
+                                    <label htmlFor="eventDate" className="block text-sm font-medium text-slate-800">Event Date</label>
+                                    <input id="eventDate" name="eventDate" type="date" min={getManilaDate()} required value={eventData.eventDate} onChange={handleChange} className="mt-1 h-11 w-full rounded-md border border-gray-300 px-3 text-sm focus:border-slate-500 focus:outline-none focus:ring-1 focus:ring-slate-400" />
+                                </div>
+                                
+                                <TimeInput12Hour id="eventStartTime" label="Start Time" value={eventData.eventStartTime} onChange={(value) => setEventData((current) => ({ ...current, eventStartTime: value }))} />
+                                <TimeInput12Hour id="lateTime" label="Late Time" value={eventData.lateTime} onChange={(value) => setEventData((current) => ({ ...current, lateTime: value }))} />
+                                <TimeInput12Hour id="eventEndTime" label="End Time" value={eventData.eventEndTime} onChange={(value) => setEventData((current) => ({ ...current, eventEndTime: value }))} />
+                                
+                            </div>
+                            <Input label="Event Description" type="textarea" id="eventDescription" placeholder="Event description (optional)" name="eventDescription" value={eventData.eventDescription} onChange={handleChange} isRequired={false} className={descriptionClassName} />
                         </div>
-                        <div className="min-w-0">
-                            <label htmlFor="eventDate" className="block text-sm font-medium text-slate-800">Event Date</label>
-                            <input id="eventDate" name="eventDate" type="date" min={getManilaDate()} required value={eventData.eventDate} onChange={handleChange} className="mt-1 h-11 w-full rounded-md border border-gray-300 px-3 text-sm focus:border-slate-500 focus:outline-none focus:ring-1 focus:ring-slate-400" />
+                        <div className="flex flex-col gap-3 w-full">
+                            <StrandSelector value={specification} onChange={setSpecification} />
+                            <OfficerAssignmentPicker
+                                selectedIds={officerIds}
+                                onChange={setOfficerIds}
+                                eventDate={eventData.eventDate}
+                                eventStartTime={eventData.eventStartTime}
+                                eventEndTime={eventData.eventEndTime}
+                            />
                         </div>
-                        
-                        <TimeInput12Hour id="eventStartTime" label="Start Time" value={eventData.eventStartTime} onChange={(value) => setEventData((current) => ({ ...current, eventStartTime: value }))} />
-                        <TimeInput12Hour id="lateTime" label="Late Time" value={eventData.lateTime} onChange={(value) => setEventData((current) => ({ ...current, lateTime: value }))} />
-                        <TimeInput12Hour id="eventEndTime" label="End Time" value={eventData.eventEndTime} onChange={(value) => setEventData((current) => ({ ...current, eventEndTime: value }))} />
-                        
                     </div>
-                    <Input label="Event Description" type="textarea" id="eventDescription" placeholder="Event description (optional)" name="eventDescription" value={eventData.eventDescription} onChange={handleChange} isRequired={false} className={descriptionClassName} />
-                    <OfficerAssignmentPicker
-                        selectedIds={officerIds}
-                        onChange={setOfficerIds}
-                        eventDate={eventData.eventDate}
-                        eventStartTime={eventData.eventStartTime}
-                        eventEndTime={eventData.eventEndTime}
-                    />
                     <div className="flex justify-end pt-2">
                         <button type="submit" disabled={isSubmitting} className="w-full rounded-lg bg-blue-900 px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-blue-800 disabled:cursor-not-allowed disabled:bg-slate-400 sm:w-auto">
                             {isSubmitting ? "Creating..." : "Create Event"}

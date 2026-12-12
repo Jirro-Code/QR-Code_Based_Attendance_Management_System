@@ -82,7 +82,6 @@ export const StudentDirectoryPage = ({ archived }: StudentDirectoryPageProps) =>
                 selected,
             )));
         } catch {
-            // The directory hook exposes fetch errors to the page.
         }
     };
 
@@ -93,7 +92,6 @@ export const StudentDirectoryPage = ({ archived }: StudentDirectoryPageProps) =>
         try {
             await directory.selectStrand(strand);
         } catch {
-            // The directory hook exposes fetch errors to the page.
         }
     };
 
@@ -102,7 +100,6 @@ export const StudentDirectoryPage = ({ archived }: StudentDirectoryPageProps) =>
         try {
             await directory.selectSection(section);
         } catch {
-            // The directory hook exposes fetch errors to the page.
         }
     };
 
@@ -111,7 +108,6 @@ export const StudentDirectoryPage = ({ archived }: StudentDirectoryPageProps) =>
             await directory.refresh();
             if (appliedSearch) await directory.search(appliedSearch);
         } catch {
-            // The directory hook exposes fetch errors to the page.
         }
     };
 
@@ -127,7 +123,6 @@ export const StudentDirectoryPage = ({ archived }: StudentDirectoryPageProps) =>
                 message: `${result.updatedCount} student${result.updatedCount === 1 ? "" : "s"} ${archived ? "restored" : "archived"} successfully.`,
             });
         } catch {
-            // The directory hook exposes errors in the confirmation card.
         }
     };
 
@@ -286,7 +281,7 @@ export const StudentDirectoryPage = ({ archived }: StudentDirectoryPageProps) =>
                                 <ManagementTable
                                     minWidth="min-w-[1140px]"
                                     headers={(
-                                        <tr>
+                                        <tr className={`${archived ? "bg-gray-500" : "bg-blue-900"} text-gray-100`}>
                                             <th className="w-12 px-4 py-3">
                                                 <input
                                                     type="checkbox"
@@ -348,8 +343,8 @@ export const StudentDirectoryPage = ({ archived }: StudentDirectoryPageProps) =>
                         <ManagementTable
                             minWidth="min-w-[560px]"
                             headers={(
-                                <tr>
-                                    <th className="w-12 px-4 py-3">
+                                <tr className={`${archived ? "bg-gray-500" : "bg-blue-900"} text-gray-100`}>
+                                    <th className={`w-12 px-4 py-3 ${archived ? "bg-gray-500" : "bg-blue-900"} text-gray-100`}>
                                         <input
                                             type="checkbox"
                                             aria-label="Select all visible strands or sections"

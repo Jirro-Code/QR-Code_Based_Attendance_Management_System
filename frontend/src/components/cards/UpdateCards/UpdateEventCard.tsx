@@ -1,12 +1,13 @@
 import { useEffect, useState } from "react";
 import { useEventManagement } from "../../../hooks/useEventManagement";
 import { Input } from "../../Input/Input";
-import type { Event, EventLocation } from "../../../services/events";
+import { getEventById, type Event, type EventLocation, type EventSpecification } from "../../../services/events";
 import { CancelButton } from "../../Button";
 import { getManilaDate, isEventOngoing, isFutureManilaSchedule, isValidEventDuration, isValidLateTime } from "../../../utils/eventSchedule";
 import { OfficerAssignmentPicker } from "../../OfficerAssignmentPicker";
 import { getEventOfficerAssignments } from "../../../services/officers";
 import { TimeInput12Hour } from "../../Input/TimeInput12Hour";
+import { StrandSelector, institutionSpecification } from "../StrandSelectionCard";
 
 type UpdateEventCardProps = {
     event: Partial<Event>;
@@ -24,9 +25,11 @@ export const UpdateEventCard = ({ event, isDisabled, onUpdated, setShowNotificat
     const [customLocation, setCustomLocation] = useState("");
     const [confirmEndEarly, setConfirmEndEarly] = useState(false);
     const [officerIds, setOfficerIds] = useState<string[]>([]);
-    const [assignedOfficers, setAssignedOfficers] = useState<Pick<import("../../../services/officers").AttendanceOfficer, "id" | "fullName" | "employeeId">[]>([]);
+    const [assignedOfficers, setAssignedOfficers] = useState<Pick<import("../../../services/officers").AttendanceOfficer, "id" | "username" | "employeeId">[]>([]);
     const [assignmentsLoaded, setAssignmentsLoaded] = useState(false);
     const [assignmentError, setAssignmentError] = useState("");
+    const [specification, setSpecification] = useState<EventSpecification | null>(null);
+    const [specificationError, setSpecificationError] = useState("");
     const { action, error, loadLocations, update, endEarly, setErrorMessage, clearFeedback } = useEventManagement();
 
     useEffect(() => {
@@ -36,11 +39,29 @@ export const UpdateEventCard = ({ event, isDisabled, onUpdated, setShowNotificat
     useEffect(() => {
         if (!event.id) return;
         let current = true;
+        getEventById(event.id)
+            .then((data: { event: Event }) => {
+                if (!current) return;
+                if (data.event.specification === undefined) {
+                    setSpecificationError("Unable to load the event strands.");
+                    return;
+                }
+                setSpecification(data.event.specification ?? institutionSpecification);
+            })
+            .catch((cause: unknown) => {
+                if (current) setSpecificationError(cause instanceof Error ? cause.message : "Unable to load the event strands.");
+            });
+        return () => { current = false; };
+    }, [event.id]);
+
+    useEffect(() => {
+        if (!event.id) return;
+        let current = true;
         getEventOfficerAssignments(event.id)
             .then(({ assignments }) => {
                 if (!current) return;
                 setOfficerIds(assignments.map(({ id }) => id));
-                setAssignedOfficers(assignments.map(({ id, fullName, employeeId }) => ({ id, fullName, employeeId })));
+                setAssignedOfficers(assignments.map(({ id, username, employeeId }) => ({ id, username, employeeId })));
                 setAssignmentsLoaded(true);
             })
             .catch((cause: unknown) => {
@@ -136,6 +157,7 @@ export const UpdateEventCard = ({ event, isDisabled, onUpdated, setShowNotificat
                 eventName: formData.eventName.trim(),
                 eventDescription: formData.eventDescription ?? "",
                 officerIds,
+                ...(specification ? { specification } : {}),
                 ...(canEditSchedule && scheduleChanged ? {
                     eventDate: formData.eventDate,
                     eventStartTime: formData.eventStartTime,
@@ -172,58 +194,66 @@ export const UpdateEventCard = ({ event, isDisabled, onUpdated, setShowNotificat
 
     return (
         <div onClick={onClose} className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-black/40 p-4">
-            <div onClick={(clickEvent) => clickEvent.stopPropagation()} className={`flex w-full max-w-3xl items-center justify-between rounded-t-lg bg-${color} px-6 py-5`}>
+            <div onClick={(clickEvent) => clickEvent.stopPropagation()} className={`flex w-full max-w-5xl items-center justify-between rounded-t-lg bg-${color} px-6 py-5`}>
                 <h1 className="w-80 overflow-hidden text-ellipsis text-xl font-bold text-white">{event.eventName}</h1>
                 <CancelButton onClose={onClose} color="white" />
             </div>
-            <div onClick={(clickEvent) => clickEvent.stopPropagation()} className="relative flex max-h-[90vh] w-full max-w-3xl flex-col gap-3 overflow-y-auto rounded-b-lg bg-white p-5 shadow-lg sm:p-6">
+            <div onClick={(clickEvent) => clickEvent.stopPropagation()} className="relative flex max-h-[90vh] w-full max-w-5xl flex-col gap-3 overflow-y-auto rounded-b-lg bg-white p-5 shadow-lg sm:p-6">
                 {error && <p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">{error}</p>}
                 {assignmentError && <p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">{assignmentError}</p>}
+                {specificationError && <p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">{specificationError}</p>}
                 <form id="updateForm" onSubmit={(submitEvent) => void handleSubmit(submitEvent)} className="flex flex-col gap-4">
-                    <div className="grid gap-4 sm:grid-cols-2">
-                        <Input label="Event Name" type="text" id="eventName" placeholder="Event name" name="eventName" value={formData.eventName ?? ""} onChange={handleFormChange} />
-                        <div>
-                            <label htmlFor="eventLocation" className="block text-sm font-medium text-slate-800">Event Location</label>
-                            <select id="eventLocation" disabled={!canEditSchedule} value={selectedLocation} onChange={handleLocationChange} className="mt-1 w-full rounded-md border border-gray-300 bg-white px-3 py-2.5 text-sm disabled:bg-slate-100">
-                                {locations.filter((location) => location.isDefault).map((location) => <option key={location.name} value={location.name}>{location.name}</option>)}
-                                {locations.filter((location) => !location.isDefault).map((location) => <option key={location.id} value={location.name}>{location.name}</option>)}
-                                {!selectedLocationExists && selectedLocation !== "Others" && <option value={selectedLocation}>{selectedLocation}</option>}
-                                <option value="Others">Others</option>
-                            </select>
-                            {selectedLocation === "Others" && (
-                                <input aria-label="Custom event location" disabled={!canEditSchedule} type="text" maxLength={255} required value={customLocation} onChange={handleCustomLocationChange} placeholder="Enter a new location" className="mt-2 w-full rounded-md border border-gray-300 px-3 py-2.5 text-sm disabled:bg-slate-100" />
-                            )}
-                        </div>
-                        {(canEditSchedule || ongoing) && (
-                            <>
+                    <div className="flex flex-col sm:flex-row gap-4 w-full">
+                        <div className="flex flex-col gap-3 w-full">
+                            <div className="grid gap-4 sm:grid-cols-2">
+                                <Input label="Event Name" type="text" id="eventName" placeholder="Event name" name="eventName" value={formData.eventName ?? ""} onChange={handleFormChange} />
                                 <div>
-                                    <label htmlFor="eventDate" className="block text-sm font-medium text-slate-800">Event Date</label>
-                                    <input id="eventDate" name="eventDate" type="date" disabled={!canEditSchedule} min={event.eventDate && event.eventDate < getManilaDate() ? event.eventDate : getManilaDate()} value={formData.eventDate ?? ""} onChange={handleFormChange} className="mt-1 w-full rounded-md border border-gray-300 px-3 py-2.5 text-sm disabled:bg-slate-100" />
+                                    <label htmlFor="eventLocation" className="block text-sm font-medium text-slate-800">Event Location</label>
+                                    <select id="eventLocation" disabled={!canEditSchedule} value={selectedLocation} onChange={handleLocationChange} className="mt-1 w-full rounded-md border border-gray-300 bg-white px-3 py-2.5 text-sm disabled:bg-slate-100">
+                                        {locations.filter((location) => location.isDefault).map((location) => <option key={location.name} value={location.name}>{location.name}</option>)}
+                                        {locations.filter((location) => !location.isDefault).map((location) => <option key={location.id} value={location.name}>{location.name}</option>)}
+                                        {!selectedLocationExists && selectedLocation !== "Others" && <option value={selectedLocation}>{selectedLocation}</option>}
+                                        <option value="Others">Others</option>
+                                    </select>
+                                    {selectedLocation === "Others" && (
+                                        <input aria-label="Custom event location" disabled={!canEditSchedule} type="text" maxLength={255} required value={customLocation} onChange={handleCustomLocationChange} placeholder="Enter a new location" className="mt-2 w-full rounded-md border border-gray-300 px-3 py-2.5 text-sm disabled:bg-slate-100" />
+                                    )}
                                 </div>
-                                <TimeInput12Hour id="eventStartTime" label="Start Time (PHT)" disabled={!canEditSchedule} value={formData.eventStartTime?.slice(0, 5) ?? ""} onChange={(value) => setFormData((current) => ({ ...current, eventStartTime: value }))} />
-                            </>
-                        )}
-                        {canEditEndTime && (
-                            <div>
-                                <TimeInput12Hour id="eventEndTime" label="End Time (PHT)" value={formData.eventEndTime?.slice(0, 5) ?? ""} onChange={(value) => setFormData((current) => ({ ...current, eventEndTime: value }))} />
-                                {ongoing && <p className="mt-1 text-xs text-slate-500">Choose a later end time to extend this event.</p>}
+                                {(canEditSchedule || ongoing) && (
+                                    <>
+                                        <div>
+                                            <label htmlFor="eventDate" className="block text-sm font-medium text-slate-800">Event Date</label>
+                                            <input id="eventDate" name="eventDate" type="date" disabled={!canEditSchedule} min={event.eventDate && event.eventDate < getManilaDate() ? event.eventDate : getManilaDate()} value={formData.eventDate ?? ""} onChange={handleFormChange} className="mt-1 w-full rounded-md border border-gray-300 px-3 py-2.5 text-sm disabled:bg-slate-100" />
+                                        </div>
+                                        <TimeInput12Hour id="eventStartTime" label="Start Time" disabled={!canEditSchedule} value={formData.eventStartTime?.slice(0, 5) ?? ""} onChange={(value) => setFormData((current) => ({ ...current, eventStartTime: value }))} />
+                                    </>
+                                )}
+                                {canEditEndTime && (
+                                    <div>
+                                        <TimeInput12Hour id="eventEndTime" label="End Time" value={formData.eventEndTime?.slice(0, 5) ?? ""} onChange={(value) => setFormData((current) => ({ ...current, eventEndTime: value }))} />
+                                        {ongoing && <p className="mt-1 text-xs text-slate-500">Choose a later end time to extend this event.</p>}
+                                    </div>
+                                )}
+                                {canEditEndTime && (
+                                    <TimeInput12Hour id="lateTime" label="Late Time" value={formData.lateTime?.slice(0, 5) ?? formData.eventStartTime?.slice(0, 5) ?? ""} onChange={(value) => setFormData((current) => ({ ...current, lateTime: value }))} />
+                                )}
                             </div>
-                        )}
-                        {canEditEndTime && (
-                            <TimeInput12Hour id="lateTime" label="Late Time (PHT)" value={formData.lateTime?.slice(0, 5) ?? formData.eventStartTime?.slice(0, 5) ?? ""} onChange={(value) => setFormData((current) => ({ ...current, lateTime: value }))} />
-                        )}
+                            <Input label="Event Description" type="textarea" id="eventDescription" placeholder="Event description (optional)" name="eventDescription" value={formData.eventDescription ?? ""} onChange={handleFormChange} isRequired={false} className={descriptionClassName} />
+                        </div>
+                        <div className="flex flex-col gap-3 w-full">
+                            <StrandSelector value={specification} onChange={setSpecification} disabled={Boolean(event.isArchived)} />
+                            <OfficerAssignmentPicker
+                                selectedIds={officerIds}
+                                onChange={setOfficerIds}
+                                disabled={Boolean(event.isArchived)}
+                                eventId={event.id}
+                                eventDate={formData.eventDate ?? ""}
+                                eventStartTime={formData.eventStartTime?.slice(0, 5) ?? ""}
+                                eventEndTime={formData.eventEndTime?.slice(0, 5) ?? ""}
+                                selectedOfficers={assignedOfficers}
+                            />
+                        </div>    
                     </div>
-                    <Input label="Event Description" type="textarea" id="eventDescription" placeholder="Event description (optional)" name="eventDescription" value={formData.eventDescription ?? ""} onChange={handleFormChange} isRequired={false} className={descriptionClassName} />
-                    <OfficerAssignmentPicker
-                        selectedIds={officerIds}
-                        onChange={setOfficerIds}
-                        disabled={Boolean(event.isArchived)}
-                        eventId={event.id}
-                        eventDate={formData.eventDate ?? ""}
-                        eventStartTime={formData.eventStartTime?.slice(0, 5) ?? ""}
-                        eventEndTime={formData.eventEndTime?.slice(0, 5) ?? ""}
-                        selectedOfficers={assignedOfficers}
-                    />
                     <div className="flex justify-between gap-3 pt-2">
                         <button type="button" onClick={onClose} disabled={isBusy} className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50">Cancel</button>
                         <button type="submit" disabled={isBusy || !assignmentsLoaded} className="rounded-lg bg-blue-900 px-5 py-2 text-sm font-semibold text-white hover:bg-blue-800 disabled:cursor-not-allowed disabled:bg-slate-400">

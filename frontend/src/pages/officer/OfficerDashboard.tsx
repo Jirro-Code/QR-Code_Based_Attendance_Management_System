@@ -109,7 +109,7 @@ export const OfficerDashboard = () => {
             <main className="mx-auto max-w-7xl px-4 py-8 sm:px-6">
                 <div>
                     <h1 className="text-3xl font-bold tracking-tight text-slate-950">Attendance Officer</h1>
-                    <p className="mt-2 text-slate-600">Welcome, <span className="font-semibold text-blue-900">{officer?.fullName ?? "Officer"}</span>. Scan attendance for your assigned events.</p>
+                    <p className="mt-2 text-slate-600">Welcome, <span className="font-semibold text-blue-900">{officer?.username ?? "Officer"}</span>. Scan attendance for your assigned events.</p>
                 </div>
                 {error && <p role="alert" className="mt-4 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">{error}</p>}
                 {isLoading ? <p className="py-12 text-center text-sm text-slate-500">Loading assigned events...</p> : events.length === 0 ? (

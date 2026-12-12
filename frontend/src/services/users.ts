@@ -6,6 +6,9 @@ export interface User {
     profilePictureUrl: string | null;
     profilePicture: File | null;
     username: string;
+    firstName: string;
+    middleName: string;
+    lastName: string;
     employeeId: string | null;
     email: string;
     password: string;

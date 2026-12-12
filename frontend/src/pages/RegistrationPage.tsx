@@ -13,11 +13,14 @@ import { SelectionField } from "../components/Input/SelectionField";
 import { ImageCropModal } from "../components/ImageCrop";
 import { NotificationCard } from "../components/cards/NotificationCard";
 import { getSectionsForStrand, isValidStrandSection } from "../utils/studentSections";
+import { joinName } from "../utils/names";
 
 type RegistrationKind = "student" | "admin";
 
 type RegistrationForm = {
-    username: string;
+    firstName: string;
+    middleName: string;
+    lastName: string;
     email: string;
     studentLRN: string;
     studentId: string;
@@ -34,7 +37,9 @@ type RegistrationTextField = Exclude<keyof RegistrationForm, "profilePicture" | 
 
 const emptyForm = (): RegistrationForm => ({
     email: "",
-    username: "",
+    firstName: "",
+    middleName: "",
+    lastName: "",
     studentLRN: "",
     studentId: "",
     employeeId: "",
@@ -135,6 +140,21 @@ const RegistrationFormPage = ({ kind }: { kind: RegistrationKind }) => {
         setError("");
         setSuccess("");
 
+        const firstName = form.firstName.trim();
+        const middleName = form.middleName.trim();
+        const lastName = form.lastName.trim();
+
+        if (!firstName) {
+            setError("First name is required.");
+            return;
+        }
+        if (!lastName) {
+            setError("Last name is required.");
+            return;
+        }
+        
+        const fullName = joinName({ firstName, middleName, lastName });
+
         if (form.password.length < 6) {
             setError("Password must be at least 6 characters long.");
             return;
@@ -167,8 +187,8 @@ const RegistrationFormPage = ({ kind }: { kind: RegistrationKind }) => {
                 return;
             }
         }
-        if (!isStudent && !/^\d{4}-\d{4}-ICP$/.test(form.employeeId)) {
-            setError("Employee ID must use the format 2025-0000-ICP.");
+        if (!isStudent && !/^ICPSMB-\d{4}-\d{4}$/.test(form.employeeId)) {
+            setError("Employee ID must use the format ICPSMB-2025-0000.");
             return;
         }
         if (isStudent && !/^\d{4}-\d{4}-ICP$/.test(form.studentId)) {
@@ -185,7 +205,10 @@ const RegistrationFormPage = ({ kind }: { kind: RegistrationKind }) => {
         }
 
         const data = new FormData();
-        data.append("username", form.username.trim());
+        data.append("username", fullName);
+        data.append("firstName", firstName);
+        data.append("middleName", middleName);
+        data.append("lastName", lastName);
         data.append("email", form.email.trim());
         data.append("password", form.password);
         data.append("confirmPassword", form.confirmPassword);
@@ -260,7 +283,7 @@ const RegistrationFormPage = ({ kind }: { kind: RegistrationKind }) => {
         <main className="min-h-screen bg-zinc-100 px-4 py-8 text-zinc-950 sm:py-12">
             <section className="mx-auto w-full max-w-3xl overflow-hidden rounded-2xl border border-zinc-200 bg-white shadow-sm">
                 <header className="flex items-center justify-start border-b border-zinc-200 px-5 py-4 sm:px-8">
-                    
+
                     <div className="flex items-center gap-2">
                         <img src={icp} alt="" className="h-8 w-8 object-contain" />
                         <span className="font-bold tracking-tight">AttendScan</span>
@@ -277,17 +300,39 @@ const RegistrationFormPage = ({ kind }: { kind: RegistrationKind }) => {
 
                     <form onSubmit={onSubmit} className="mt-6 space-y-5">
                         <div className="grid grid-cols-1 gap-x-4 sm:grid-cols-2">
-                            <Input
-                                label="Complete name"
-                                id="username"
-                                type="text"
-                                placeholder="Complete name"
-                                name="username"
-                                value={form.username}
-                                onChange={handleTextChange("username")}
-                                error={fieldError("name")}
-                            />
-                            
+                            <div className="grid grid-cols-1 gap-x-4 sm:col-span-2 sm:grid-cols-3">
+                                <Input
+                                    label="First name"
+                                    id="firstName"
+                                    type="text"
+                                    placeholder="First name"
+                                    name="firstName"
+                                    value={form.firstName}
+                                    onChange={handleTextChange("firstName")}
+                                    error={fieldError("first name")}
+                                />
+                                <Input
+                                    label="Middle name (optional)"
+                                    id="middleName"
+                                    type="text"
+                                    placeholder="Middle name"
+                                    name="middleName"
+                                    value={form.middleName}
+                                    onChange={handleTextChange("middleName")}
+                                    error={fieldError("middle name")}
+                                />
+                                <Input
+                                    label="Last name"
+                                    id="lastName"
+                                    type="text"
+                                    placeholder="Last name"
+                                    name="lastName"
+                                    value={form.lastName}
+                                    onChange={handleTextChange("lastName")}
+                                    error={fieldError("last name")}
+                                />
+                                <p className="text-xs text-zinc-500 sm:col-span-3">Saved as: {joinName(form) || "-"}</p>
+                            </div>
 
                             {isStudent ? (
                                 <>
@@ -346,16 +391,16 @@ const RegistrationFormPage = ({ kind }: { kind: RegistrationKind }) => {
                                 <>
                                     <Input
                                         label="Employee ID"
-                                        id="username"
+                                        id="employeeId"
                                         type="text"
                                         placeholder="Employee Number"
-                                        name="username"
+                                        name="employeeId"
                                         value={form.employeeId}
                                         onChange={handleTextChange("employeeId")}
                                         error={fieldError("employee", "employee ID")}
                                     />
                                     <div className="sm:col-span-2">
-                                    
+
                                         <Input
                                             label="Email address"
                                             id="email"
@@ -369,7 +414,7 @@ const RegistrationFormPage = ({ kind }: { kind: RegistrationKind }) => {
                                     </div>
                                 </>
                             )}
-                            
+
                             <div className="relative">
                                 <Input
                                     label="Password"
@@ -411,11 +456,11 @@ const RegistrationFormPage = ({ kind }: { kind: RegistrationKind }) => {
                                 </button>
                             </div>
                         </div>
-                        
+
                         <div className="grid gap-5 sm:grid-cols-2">
                             <div>
                                 <label className="block text-sm font-medium text-gray-700" htmlFor="profilePicture">Profile picture (2x2):</label>
-                                    
+
                                 {previewUrls.profilePicture ? (
                                     <div className="mt-1 rounded-lg border border-dashed border-gray-300 bg-gray-50 p-4">
                                         <div className="mt-2 flex flex-col items-center gap-1">
@@ -429,8 +474,8 @@ const RegistrationFormPage = ({ kind }: { kind: RegistrationKind }) => {
                                             </div>
                                         </div>
                                     </div>
-                                    ) : (
-                                        <input
+                                ) : (
+                                    <input
                                         ref={profilePictureInput}
                                         className="mt-1 block w-full border border-gray-300 rounded-md shadow-sm py-2 px-3 text-sm"
                                         id="profilePicture"
@@ -441,12 +486,12 @@ const RegistrationFormPage = ({ kind }: { kind: RegistrationKind }) => {
                                         onChange={handleProfilePictureSelected}
                                     />
                                 )}
-                                {previewUrls.profilePicture && ( <input className="hidden" id="profilePicture" type="file" name="profilePicture" accept="image/png,image/jpeg,image/webp" onChange={handleIdPictureSelected} />)}
+                                {previewUrls.profilePicture && (<input className="hidden" id="profilePicture" type="file" name="profilePicture" accept="image/png,image/jpeg,image/webp" onChange={handleProfilePictureSelected} />)}
                             </div>
-                            
+
                             <div>
                                 <label className="block text-sm font-medium text-gray-700" htmlFor="idPicture">{isStudent ? "Student" : "Admin"} ID picture:</label>
-                                
+
                                 {previewUrls.idPicture ? (
                                     <div className="mt-1 rounded-lg border border-dashed border-gray-300 bg-gray-50 p-4">
                                         <div className="mt-2 flex flex-col items-center gap-1">
@@ -460,8 +505,8 @@ const RegistrationFormPage = ({ kind }: { kind: RegistrationKind }) => {
                                             </div>
                                         </div>
                                     </div>
-                                    ) : (
-                                        <input
+                                ) : (
+                                    <input
                                         ref={idPictureInput}
                                         className="mt-1 block w-full border border-gray-300 rounded-md shadow-sm py-2 px-3 text-sm"
                                         id="idPicture"
@@ -472,7 +517,7 @@ const RegistrationFormPage = ({ kind }: { kind: RegistrationKind }) => {
                                         onChange={handleIdPictureSelected}
                                     />
                                 )}
-                                {previewUrls.idPicture && ( <input className="hidden" id="idPicture" type="file" name="idPicture" accept="image/png,image/jpeg,image/webp" onChange={handleIdPictureSelected} />)}
+                                {previewUrls.idPicture && (<input className="hidden" id="idPicture" type="file" name="idPicture" accept="image/png,image/jpeg,image/webp" onChange={handleIdPictureSelected} />)}
                             </div>
                         </div>
 

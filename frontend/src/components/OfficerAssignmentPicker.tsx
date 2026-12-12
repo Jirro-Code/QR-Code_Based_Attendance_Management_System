@@ -10,7 +10,7 @@ type OfficerAssignmentPickerProps = {
     eventDate: string;
     eventStartTime: string;
     eventEndTime: string;
-    selectedOfficers?: Pick<AttendanceOfficer, "id" | "fullName" | "employeeId">[];
+    selectedOfficers?: Pick<AttendanceOfficer, "id" | "username" | "employeeId">[];
 };
 
 export const OfficerAssignmentPicker = ({ selectedIds, onChange, disabled = false, eventId, eventDate, eventStartTime, eventEndTime, selectedOfficers = [] }: OfficerAssignmentPickerProps) => {
@@ -47,7 +47,7 @@ export const OfficerAssignmentPicker = ({ selectedIds, onChange, disabled = fals
                 {selectedIds.map((id) => {
                     const selected = selectedOfficers.find((officer) => officer.id === id) ?? officers.find((officer) => officer.id === id);
                     return <span key={id} className="inline-flex items-center gap-2 rounded-full bg-blue-100 px-3 py-1 text-xs font-medium text-blue-900">
-                        {selected ? `${selected.fullName} · ${selected.employeeId}` : `Selected officer · ${id.slice(0, 8)}`}
+                        {selected ? `${selected.username} · ${selected.employeeId}` : `Selected officer · ${id.slice(0, 8)}`}
                         <button type="button" disabled={disabled} onClick={() => toggle(id)} aria-label={`Remove selected officer ${id}`} className="font-bold disabled:opacity-50">×</button>
                     </span>;
                 })}
@@ -57,7 +57,7 @@ export const OfficerAssignmentPicker = ({ selectedIds, onChange, disabled = fals
                     <label key={officer.id} className="flex cursor-pointer items-center gap-3 border-b border-slate-100 px-3 py-2.5 last:border-0 hover:bg-slate-50">
                         <input type="checkbox" disabled={disabled} checked={false} onChange={() => toggle(officer.id)} />
                         <span className="min-w-0 flex-1">
-                            <span className="block truncate text-sm font-medium text-slate-800">{officer.fullName}</span>
+                            <span className="block truncate text-sm font-medium text-slate-800">{officer.username}</span>
                             <span className="block truncate text-xs text-slate-500">{officer.employeeId} · {officer.email}</span>
                         </span>
                     </label>

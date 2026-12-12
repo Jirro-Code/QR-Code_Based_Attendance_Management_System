@@ -1,7 +1,7 @@
 import { ChevronRight, ChevronLeft} from "lucide-react";
 import { useState, useEffect } from "react";
 import { CancelButton } from "./Button";
-import { type Event } from "../services/events.ts";
+import { type Event, getStudentEvents } from "../services/events.ts";
 import { getAllEvents } from "../services/events.ts";
 import { ApiError } from "../services/error.ts";
 import { EventDayViewCard } from "./cards/ViewCards/EventDayViewCard.tsx";
@@ -12,9 +12,10 @@ type CalendarProps = {
     isArchived?: boolean;
     refreshEvents: Event[];
     onClose?: () => void;
+    studentId?: string;
 };
 
-export const Calendar = ({ isAdmin, isArchived, onClose, refreshEvents }: CalendarProps) => {
+export const Calendar = ({ isAdmin, studentId, isArchived, onClose, refreshEvents }: CalendarProps) => {
     const [events, setEvents] = useState<Event[]>([]);
     const [currentMonth, setCurrentMonth] = useState(() => Number(getManilaDate().split("-")[1]));
     const [currentYear, setCurrentYear] = useState(() => Number(getManilaDate().split("-")[0]));
@@ -24,8 +25,13 @@ export const Calendar = ({ isAdmin, isArchived, onClose, refreshEvents }: Calend
     useEffect(() => {
         const fetchEvents = async () => {
             try {
-                const response = await getAllEvents();
-                setEvents(response.events as Event[]);
+                if (studentId) {
+                    const response = await getStudentEvents(studentId);
+                    setEvents(response.events as Event[]);
+                } else {
+                    const response = await getAllEvents();
+                    setEvents(response.events as Event[]);
+                }
             } catch (cause) {
                 if (cause instanceof ApiError && cause.status === 404) {
                     setEvents([]);
