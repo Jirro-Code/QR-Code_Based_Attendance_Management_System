@@ -333,18 +333,29 @@ const RegistrationFormPage = ({ kind }: { kind: RegistrationKind }) => {
                                 />
                                 <p className="text-xs text-zinc-500 sm:col-span-3">Saved as: {joinName(form) || "-"}</p>
                             </div>
+                            <Input
+                                label="Email address"
+                                id="email"
+                                type="email"
+                                placeholder="example@email.com"
+                                name="email"
+                                value={form.email}
+                                onChange={handleTextChange("email")}
+                                error={fieldError("email")}
+                            />
 
                             {isStudent ? (
                                 <>
+                                    
                                     <Input
-                                        label="Email address"
-                                        id="email"
-                                        type="email"
-                                        placeholder="example@email.com"
-                                        name="email"
-                                        value={form.email}
-                                        onChange={handleTextChange("email")}
-                                        error={fieldError("email")}
+                                        label="Student ID"
+                                        id="studentId"
+                                        type="text"
+                                        placeholder="2025-0000-ICP"
+                                        name="studentId"
+                                        value={form.studentId}
+                                        onChange={handleTextChange("studentId")}
+                                        error={fieldError("student ID")}
                                     />
                                     <Input
                                         label="Learner Reference Number (LRN)"
@@ -355,16 +366,6 @@ const RegistrationFormPage = ({ kind }: { kind: RegistrationKind }) => {
                                         value={form.studentLRN}
                                         onChange={handleTextChange("studentLRN")}
                                         error={fieldError("LRN")}
-                                    />
-                                    <Input
-                                        label="Student ID"
-                                        id="studentId"
-                                        type="text"
-                                        placeholder="2025-0000-ICP"
-                                        name="studentId"
-                                        value={form.studentId}
-                                        onChange={handleTextChange("studentId")}
-                                        error={fieldError("student ID")}
                                     />
                                     <SelectionField
                                         label="Strand"
@@ -388,31 +389,17 @@ const RegistrationFormPage = ({ kind }: { kind: RegistrationKind }) => {
                                     />
                                 </>
                             ) : (
-                                <>
-                                    <Input
-                                        label="Employee ID"
-                                        id="employeeId"
-                                        type="text"
-                                        placeholder="Employee Number"
-                                        name="employeeId"
-                                        value={form.employeeId}
-                                        onChange={handleTextChange("employeeId")}
-                                        error={fieldError("employee", "employee ID")}
-                                    />
-                                    <div className="sm:col-span-2">
-
-                                        <Input
-                                            label="Email address"
-                                            id="email"
-                                            type="email"
-                                            placeholder="example@email.com"
-                                            name="email"
-                                            value={form.email}
-                                            onChange={handleTextChange("email")}
-                                            error={fieldError("email")}
-                                        />
-                                    </div>
-                                </>
+                                
+                                <Input
+                                    label="Employee ID"
+                                    id="employeeId"
+                                    type="text"
+                                    placeholder="Employee Number"
+                                    name="employeeId"
+                                    value={form.employeeId}
+                                    onChange={handleTextChange("employeeId")}
+                                    error={fieldError("employee", "employee ID")}
+                                />
                             )}
 
                             <div className="relative">
