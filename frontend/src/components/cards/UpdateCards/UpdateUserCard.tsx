@@ -37,6 +37,9 @@ export const UpdateUserCard = ({ student, onUpdated, setShowNotification, onSetN
     const [isHidden, setIsHidden] = useState(true);
     const [isHidden2, setIsHidden2] = useState(true);
 
+    const fieldError = (...labels: string[]) =>
+        labels.some((label) => error.toLowerCase().includes(label.toLowerCase())) ? error : undefined;
+
     useEffect(() => {
         let isMounted = true;
 
@@ -65,18 +68,31 @@ export const UpdateUserCard = ({ student, onUpdated, setShowNotification, onSetN
     }, [student.id, student.profilePictureUrl]);
 
     const handleFormChange = (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => {
-        const value = e.target.name === "studentSection" ? e.target.value.replace(/\s+/g, "") : e.target.value;
-        setFormData((current) => ({
-            ...current,
-            [e.target.name]: value,
-            ...(e.target.name === "studentStrand" ? { studentSection: "" } : {}),
-        }));
+        const { name } = e.target;
+        let value = e.target.value;
         setError("");
 
-        if (e.target.name === "confirmPassword") {
+        if (name === "confirmPassword") {
             setConfirmPassword(value);
+            return;
         }
-    }
+
+        if (name === "studentLRN") value = value.replace(/\D/g, "").slice(0, 12);
+        else if (name === "studentId") value = value.replace(/\s/g, "").toUpperCase();
+        else if (name === "email" || name === "studentSection") value = value.replace(/\s/g, "");
+
+        setFormData((current) => ({
+            ...current,
+            [name]: value,
+            ...(name === "studentStrand" ? { studentSection: "" } : {}),
+        }));
+    };
+
+    const handleNameChange = (setter: React.Dispatch<React.SetStateAction<string>>) =>
+        (e: React.ChangeEvent<HTMLInputElement>) => {
+            setError("");
+            setter(e.target.value);
+        };
 
     const handleFileSelected = (e: React.ChangeEvent<HTMLInputElement>) => {
         const file = e.target.files?.[0] ?? null;
@@ -99,42 +115,45 @@ export const UpdateUserCard = ({ student, onUpdated, setShowNotification, onSetN
         setIsSubmitting(true);
 
         try {
-
-            const fullName = joinName({ firstName, middleName, lastName });
+            const cleanFirst = firstName.trim();
+            const cleanMiddle = middleName.trim();
+            const cleanLast = lastName.trim();
+            const fullName = joinName({ firstName: cleanFirst, middleName: cleanMiddle, lastName: cleanLast });
 
             if (fullName !== (student.username ?? "")) {
-                if (!firstName.trim()) {
+                if (!cleanFirst) {
                     useScrollToTopOverflow(updateCardRef);
                     setError("First name is required.");
                     return;
                 }
 
-                if (!lastName.trim()) {
+                if (!cleanLast) {
                     useScrollToTopOverflow(updateCardRef);
                     setError("Last name is required.");
                     return;
                 }
             }
-            if (data.username && data.username.trim().length < 2) {
+            if (fullName.length < 2) {
                 useScrollToTopOverflow(updateCardRef);
                 setError("Student name must be at least 2 characters long.");
                 return;
             }
 
-            if (data.email && (!data.email.includes("@") || !data.email.includes("."))) {
+            const email = data.email?.trim();
+            if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
                 useScrollToTopOverflow(updateCardRef);
                 setError("Invalid email format.");
                 return;
             }
 
-            if(confirmPassword && data.password === undefined) {
+            if (confirmPassword && !data.password) {
                 useScrollToTopOverflow(updateCardRef);
                 setError("Ensure that the password is filled out.");
                 return;
             }
 
-            if (data.password !== undefined){
-                if(data.password && data.password.length < 6) {
+            if (data.password) {
+                if (data.password.length < 6) {
                     useScrollToTopOverflow(updateCardRef);
                     setError("Password must be at least 6 characters long.");
                     return;
@@ -146,13 +165,13 @@ export const UpdateUserCard = ({ student, onUpdated, setShowNotification, onSetN
                 }
             }
 
-            if (data.studentId && /^\d{4}-\d{4}-ICP$/.test(data.studentId) === false) {
+            if (data.studentId && !/^\d{4}-\d{4}-ICP$/.test(data.studentId)) {
                 useScrollToTopOverflow(updateCardRef);
-                setError("Invalid Student ID format.");
+                setError("Invalid Student ID format. Use 2025-0000-ICP.");
                 return;
             }
 
-            if (data.studentLRN && data.studentLRN.length !== 12) {
+            if (data.studentLRN && !/^\d{12}$/.test(String(data.studentLRN))) {
                 useScrollToTopOverflow(updateCardRef);
                 setError("Student LRN must be exactly 12 digits long.");
                 return;
@@ -173,10 +192,13 @@ export const UpdateUserCard = ({ student, onUpdated, setShowNotification, onSetN
             if (studentSection) {
                 filteredData.studentSection = studentSection;
             }
+            if (email) {
+                filteredData.email = email;
+            }
             filteredData.username = fullName;
-            filteredData.firstName = firstName.trim();
-            filteredData.middleName = middleName.trim();
-            filteredData.lastName = lastName.trim();
+            filteredData.firstName = cleanFirst;
+            filteredData.middleName = cleanMiddle;
+            filteredData.lastName = cleanLast;
 
             const updatedUser = await useUpdateUser({ ...filteredData, id: student.id! } as User, setError);
 
@@ -217,7 +239,7 @@ export const UpdateUserCard = ({ student, onUpdated, setShowNotification, onSetN
                 </div>
 
                 <div ref={updateCardRef} id="update-user-card" className="scrollable-card bg-white px-4 py-4 sm:px-6 sm:py-5 flex-1 overflow-y-auto overscroll-contain">
-                    {error && <p className="text-red-600 text-sm mb-3">{error}</p>}
+                    {error && <p role="alert" className="mb-3 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">{error}</p>}
 
                     <form id="updateForm" onSubmit={handleSubmit} className="flex flex-col gap-3">
                         <div className="flex flex-col mb-2 sm:col-span-2 lg:col-span-1">
@@ -246,14 +268,14 @@ export const UpdateUserCard = ({ student, onUpdated, setShowNotification, onSetN
                         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-4 gap-y-3">
 
                             <div className="grid grid-cols-1 gap-x-4 gap-y-3 sm:col-span-2 sm:grid-cols-3 lg:col-span-3">
-                                <Input label="First Name" id="studentFirstName" type="text" placeholder="First Name" onChange={(e) => setFirstName(e.target.value)} name="firstName" value={firstName || ""} isRequired={false} error={error?.includes("First name") || error?.includes("Student name") ? error : undefined} />
-                                <Input label="Middle Name (optional)" id="studentMiddleName" type="text" placeholder="Middle Name" onChange={(e) => setMiddleName(e.target.value)} name="middleName" value={middleName || ""} isRequired={false} />
-                                <Input label="Last Name" id="studentLastName" type="text" placeholder="Last Name" onChange={(e) => setLastName(e.target.value)} name="lastName" value={lastName || ""} isRequired={false} error={error?.includes("Last name") ? error : undefined} />
-                            <p className="text-xs text-gray-500 sm:col-span-3">Saved as: {joinName({ firstName: firstName || "", middleName: middleName || "", lastName: lastName || "" }) || "-"}</p>
+                                <Input label="First Name" id="studentFirstName" type="text" placeholder="First Name" onChange={handleNameChange(setFirstName)} name="firstName" value={firstName || ""} isRequired={false} error={fieldError("first name", "student name")} />
+                                <Input label="Middle Name (optional)" id="studentMiddleName" type="text" placeholder="Middle Name" onChange={handleNameChange(setMiddleName)} name="middleName" value={middleName || ""} isRequired={false} />
+                                <Input label="Last Name" id="studentLastName" type="text" placeholder="Last Name" onChange={handleNameChange(setLastName)} name="lastName" value={lastName || ""} isRequired={false} error={fieldError("last name")} />
+                                <p className="text-xs text-gray-500 sm:col-span-3">Saved as: {joinName({ firstName, middleName, lastName }) || "-"}</p>
                             </div>
-                            <Input label="Email" id="studentEmail" type="email" placeholder="example09@gmail.com" onChange={handleFormChange} name="email" value={formData.email ?? ""} isRequired={false} error={error?.includes("email") ? error : undefined} />
-                            <Input label="Student LRN" id="studentLRN" type="number" placeholder="XXXXXXXXXXXX" onChange={handleFormChange} name="studentLRN" value={formData.studentLRN ?? ""} isRequired={false} error={error?.includes("LRN") || error?.includes("studentLRN") ? error : undefined} />
-                            <Input label="Student ID" id="studentID" type="text" placeholder="2025-0000-ICP" onChange={handleFormChange} name="studentId" value={formData.studentId ?? ""} isRequired={false} error={error?.includes("ID") || error?.includes("studentId") ? error : undefined} />
+                            <Input label="Email" id="studentEmail" type="email" placeholder="example09@gmail.com" onChange={handleFormChange} name="email" value={formData.email ?? ""} isRequired={false} error={fieldError("email")} />
+                            <Input label="Student LRN" id="studentLRN" type="number" placeholder="XXXXXXXXXXXX" onChange={handleFormChange} name="studentLRN" value={formData.studentLRN ?? ""} isRequired={false} error={fieldError("lrn")} />
+                            <Input label="Student ID" id="studentID" type="text" placeholder="2025-0000-ICP" onChange={handleFormChange} name="studentId" value={formData.studentId ?? ""} isRequired={false} error={fieldError("student id")} />
                             <SelectionField label="Student Strand" id="studentStrand" value={formData.studentStrand ?? ""} onChange={handleFormChange} isRequired={false}
                                 placeholder="Select strand"
                                 options={[
@@ -272,15 +294,15 @@ export const UpdateUserCard = ({ student, onUpdated, setShowNotification, onSetN
                                 options={getSectionsForStrand(formData.studentStrand ?? "")}
                             />
                             <div className="relative">
-                                <Input label="Password" id="studentPassword" type={isHidden ? "password" : "text" } placeholder="Password" onChange={handleFormChange} name="password" value={formData.password ?? ""} isRequired={false} error={error?.includes("password") || error?.includes("Passwords") || error?.includes("Password") ? error : undefined} />
-                                <button type="button" onClick={() => setIsHidden(!isHidden)} className="absolute right-3 top-9 text-gray-500 hover:text-gray-600 focus:outline-none bg-none">
-                                    {isHidden ? <EyeOff size={"20"} /> : <Eye size={"20"} />}
+                                <Input label="Password" id="studentPassword" type={isHidden ? "password" : "text" } placeholder="Password" onChange={handleFormChange} name="password" value={formData.password ?? ""} isRequired={false} error={fieldError("password")} />
+                                <button type="button" aria-label={isHidden ? "Show password" : "Hide password"} onClick={() => setIsHidden(!isHidden)} className="absolute right-3 top-9 text-gray-500 hover:text-gray-600 focus:outline-none bg-none">
+                                    {isHidden ? <EyeOff size={20} /> : <Eye size={20} />}
                                 </button>
                             </div>
                             <div className="relative">
-                                <Input label="Confirm Password" id="confirmPassword" type={isHidden2 ? "password" : "text" } placeholder="Confirm Password" onChange={handleFormChange} name="confirmPassword" value={confirmPassword ?? ""} isRequired={false} error={error?.includes("Password") || error?.includes("Passwords") ? error : undefined} />
-                                <button type="button" onClick={() => setIsHidden2(!isHidden2)} className="absolute right-3 top-9 text-gray-500 hover:text-gray-600 focus:outline-none bg-none">
-                                    {isHidden2 ? <EyeOff size={"20"} /> : <Eye size={"20"} />}
+                                <Input label="Confirm Password" id="confirmPassword" type={isHidden2 ? "password" : "text" } placeholder="Confirm Password" onChange={handleFormChange} name="confirmPassword" value={confirmPassword} isRequired={false} error={fieldError("do not match", "filled out")} />
+                                <button type="button" aria-label={isHidden2 ? "Show confirmation password" : "Hide confirmation password"} onClick={() => setIsHidden2(!isHidden2)} className="absolute right-3 top-9 text-gray-500 hover:text-gray-600 focus:outline-none bg-none">
+                                    {isHidden2 ? <EyeOff size={20} /> : <Eye size={20} />}
                                 </button>
                             </div>
                         </div>
@@ -291,7 +313,7 @@ export const UpdateUserCard = ({ student, onUpdated, setShowNotification, onSetN
                     <button type="button" onClick={onClose} className="bg-gray-100 border border-gray-400 hover:bg-gray-200 text-gray-500 font-bold py-1.5 px-4 rounded">
                         Cancel
                     </button>
-                    <button type="submit" form="updateForm" onClick={() => handleUpdate(formData)} className={`w-35 text-white py-1.5 px-4 rounded ${hasContent ? "bg-blue-800 hover:bg-blue-900" : "bg-gray-500"}`} disabled={!hasContent || isSubmitting}>
+                    <button type="submit" form="updateForm" className={`w-35 text-white py-1.5 px-4 rounded ${hasContent ? "bg-blue-800 hover:bg-blue-900" : "bg-gray-500"}`} disabled={!hasContent || isSubmitting}>
                         {isSubmitting ? "Saving..." : "Save Changes"}
                     </button>
                 </div>

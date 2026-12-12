@@ -283,7 +283,7 @@ export const ArchivedEvents = () => {
                                 minWidth="min-w-[600px]"
                             >
                                 {visibleMonths.length === 0 ? <tr><td colSpan={3} className="px-4 py-10 text-center text-sm text-slate-500">No records found.</td></tr> : visibleMonths.map((month) => (
-                                    <tr key={`${month.year}-${month.month}`} className="align-middle hover:bg-slate-100">
+                                    <tr key={`${month.year}-${month.month}`} onClick={() => void selectMonth(month)} className="align-middle hover:bg-slate-100">
                                         <td className="px-4 py-4 font-semibold text-slate-900">{monthName(month.month, month.year)}</td>
                                         <td className="px-4 py-4 text-slate-700">{month.eventCount} event{month.eventCount === 1 ? "" : "s"}</td>
                                         <td className="px-4 py-4">
@@ -316,7 +316,7 @@ export const ArchivedEvents = () => {
                             }
                         >
                             {selectionMode && (
-                                <tr>
+                                <tr >
                                     <td colSpan={5} className="border-b border-slate-200 bg-slate-50 px-4 py-3">
                                         <div className="flex flex-wrap items-center justify-between gap-3">
                                             <div className="flex flex-wrap items-center gap-3">
@@ -334,7 +334,7 @@ export const ArchivedEvents = () => {
                                 </tr>
                             )}
                             {visibleEvents.length === 0 ? <tr><td colSpan={5} className="px-4 py-10 text-center text-sm text-slate-500">No records found.</td></tr> : visibleEvents.map((event) => (
-                                <tr key={event.id} className={`align-middle transition-colors hover:bg-slate-50 ${selectedEventIds.includes(event.id) ? "bg-slate-100" : ""}`}>
+                                <tr key={event.id} onClick={() => { setSelectedEvent(event), setShowUpdateCard(true)}} className={`align-middle transition-colors hover:bg-slate-50 ${selectedEventIds.includes(event.id) ? "bg-slate-100" : ""}`}>
                                     <td className="px-4 py-4">
                                         <input aria-label={`Select ${event.eventName}`} type="checkbox" checked={selectedEventIds.includes(event.id)} disabled={isRestoring} onChange={() => toggleEventSelection(event.id)} className="h-4 w-4 rounded border-slate-300 accent-slate-900" />
                                     </td>

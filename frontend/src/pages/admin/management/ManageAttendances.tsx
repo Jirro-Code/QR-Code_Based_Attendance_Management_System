@@ -134,7 +134,7 @@ export const ManageAttendances = () => {
                     : !selectedPeriod ? (
                         <section className="mt-5">
                             <ManagementTable headers={<tr><th className="px-5 py-3 bg-blue-900 text-gray-100">Month and year</th><th className="px-5 py-3 bg-blue-900 text-gray-100">Events</th><th className="px-5 py-3 bg-blue-900 text-gray-100">Attendance records</th><th className="px-5 py-3 bg-blue-900 text-gray-100">Actions</th></tr>}>
-                                {months.length === 0 ? <tr><td colSpan={4} className="px-5 py-10 text-center text-sm text-slate-500">{error ? "Unable to load attendance records." : "No records found."}</td></tr> : months.map((month) => <tr key={`${month.year}-${month.month}`} className="hover:bg-slate-50">
+                                {months.length === 0 ? <tr><td colSpan={4} className="px-5 py-10 text-center text-sm text-slate-500">{error ? "Unable to load attendance records." : "No records found."}</td></tr> : months.map((month) => <tr onClick={void loadMonth(month)} key={`${month.year}-${month.month}`} className="hover:bg-slate-50">
                                     <td className="px-5 py-4 font-semibold text-slate-900">{monthLabel(month)}</td>
                                     <td className="px-5 py-4 text-slate-700">{month.eventCount}</td>
                                     <td className="px-5 py-4 text-slate-700">{month.attendanceCount}</td>
@@ -150,7 +150,7 @@ export const ManageAttendances = () => {
                             </tr>}>
                                 {visibleEvents.length === 0 ? <tr><td colSpan={8} className="px-5 py-10 text-center text-sm text-slate-500">{error ? "Unable to load attendance records." : "No records found."}</td></tr> : visibleEvents.map((event) => {
                                     const status = getEventStatus(event, now);
-                                    return <tr key={event.id} className="hover:bg-slate-100">
+                                    return <tr key={event.id} onClick={() => { setSelectedEvent(event) }} className="hover:bg-slate-100">
                                         <td className="px-5 py-4 font-semibold text-slate-900">{event.eventName}</td>
                                         <td className="px-5 py-4 text-slate-700">{event.eventLocation}</td>
                                         <td className="px-5 py-4 text-slate-700">{formatDate(event.eventDate)}</td>

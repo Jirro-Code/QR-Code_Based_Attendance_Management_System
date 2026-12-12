@@ -15,6 +15,9 @@ const emptyForm = { username: "", firstName: "", middleName: "", lastName: "", e
 
 const isValidEmployeeId = (value: string) => /^ICPSMB-\d{4}-\d{4}$/.test(value);
 
+const FieldError = ({ message }: { message?: string }) =>
+    message ? <span className="mt-1 block text-xs font-normal text-red-600">{message}</span> : null;
+
 export const OfficerManagementPage = () => {
     const navigate = useNavigate();
     const [adminData, setAdminData] = useState<Partial<User>>({ role: "admin" });
@@ -33,6 +36,15 @@ export const OfficerManagementPage = () => {
     const allSelected = officers.length > 0 && officers.every(({ id }) => selectedIds.includes(id));
     const selectedCount = selectedIds.length;
     const actionLabel = archived ? "Restore selected" : "Archive selected";
+
+    const activeError = formError || error;
+    const fieldError = (...labels: string[]) =>
+        labels.some((label) => activeError?.toLowerCase().includes(label.toLowerCase())) ? activeError : undefined;
+
+    const updateField = (field: keyof typeof emptyForm, value: string) => {
+        setFormError("");
+        setForm((current) => ({ ...current, [field]: value }));
+    };
 
     const openCreate = () => {
         setEditingOfficer(null);
@@ -56,19 +68,28 @@ export const OfficerManagementPage = () => {
         event.preventDefault();
         setFormError("");
 
-        const fullName = joinName(form);
+        const firstName = form.firstName.trim();
+        const middleName = form.middleName.trim();
+        const lastName = form.lastName.trim();
+        const fullName = joinName({ firstName, middleName, lastName });
 
         if (!editingOfficer || fullName !== editingOfficer.username) {
-            if (!form.firstName.trim()) {
+            if (!firstName) {
                 setFormError("First name is required.");
                 return;
             }
-            if (!form.lastName.trim()) {
+            if (!lastName) {
                 setFormError("Last name is required.");
                 return;
             }
         }
-        
+
+        const email = form.email.trim();
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+            setFormError("Invalid email format.");
+            return;
+        }
+
         const employeeId = form.employeeId.trim().toUpperCase();
         if (!isValidEmployeeId(employeeId)) {
             setFormError("Employee ID must be in the format ICPSMB-2025-0000.");
@@ -78,13 +99,17 @@ export const OfficerManagementPage = () => {
             setFormError("Password must contain at least 6 characters.");
             return;
         }
+        if (editingOfficer && form.password && form.password.length < 6) {
+            setFormError("Password must contain at least 6 characters.");
+            return;
+        }
         const payload: OfficerFormData = {
             username: fullName,
-            firstName: form.firstName,
-            middleName: form.middleName,
-            lastName: form.lastName,
-            email: form.email.trim(),
-            employeeId: form.employeeId.trim(),
+            firstName,
+            middleName,
+            lastName,
+            email,
+            employeeId,
             ...(form.password ? { password: form.password } : {}),
         };
         if (await save(payload, editingOfficer ?? undefined)) setShowForm(false);
@@ -122,14 +147,14 @@ export const OfficerManagementPage = () => {
                     </div>
                 </div>
 
-                {(error || notice) && <p role={error ? "alert" : "status"} className={`mt-5 rounded-lg border px-4 py-3 text-sm ${error ? "border-red-200 bg-red-50 text-red-800" : "border-emerald-200 bg-emerald-50 text-emerald-800"}`}>{error || notice}</p>}
+                {(error || notice) && !showForm && <p role={error ? "alert" : "status"} className={`mt-5 rounded-lg border px-4 py-3 text-sm ${error ? "border-red-200 bg-red-50 text-red-800" : "border-emerald-200 bg-emerald-50 text-emerald-800"}`}>{error || notice}</p>}
 
                 {selectedCount > 1 && <div className="mt-5 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-blue-200 bg-blue-50 px-4 py-3">
                     <p className="text-sm font-medium text-blue-900">{selectionText}</p>
                     <div className="flex gap-2">
                         <button onClick={() => setSelectedIds([])} className="rounded-md border border-blue-200 bg-white px-3 py-1.5 text-sm font-semibold text-slate-700">Clear selection</button>
                         <button onClick={() => { setError(""); setPendingArchive(true); }} disabled={busy} className={`inline-flex items-center gap-2 rounded-md ${archived ? "bg-emerald-900" : "bg-red-700"} px-3 py-1.5 text-sm font-semibold text-white disabled:opacity-50`}>
-                            {archived ? <RotateCcw size={15} /> : <UserRoundX size={15} className="" />}{actionLabel}
+                            {archived ? <RotateCcw size={15} /> : <UserRoundX size={15} />}{actionLabel}
                         </button>
                     </div>
                 </div>}
@@ -144,16 +169,17 @@ export const OfficerManagementPage = () => {
                             <th className="px-4 py-3">Actions</th>
                         </tr>}>
                             {officers.map((officer) => (
-                                <tr key={officer.id}>
-                                    <td className="px-4 py-4"><input type="checkbox" aria-label={`Select ${officer.username}`} checked={selectedIds.includes(officer.id)} onChange={() => toggleSelected(officer.id)} /></td>
+                                <tr key={officer.id} onClick={() => openEdit(officer)} className="cursor-pointer">
+                                    <td className="px-4 py-4" onClick={(event) => event.stopPropagation()}><input type="checkbox" aria-label={`Select ${officer.username}`} checked={selectedIds.includes(officer.id)} onChange={() => toggleSelected(officer.id)} /></td>
                                     <td className="px-4 py-4"><p className="font-semibold text-slate-900">{officer.username}</p><p className="mt-1 text-slate-500">{officer.email}</p></td>
                                     <td className="px-4 py-4 font-medium text-slate-700">{officer.employeeId}</td>
                                     <td className="px-4 py-4 text-slate-700">{officer.assignedEventCount ?? 0}</td>
-                                    <span>
-                                        <td className="px-4 py-4"><button onClick={() => openEdit(officer)} className="inline-flex items-center gap-1.5 rounded-md border border-slate-300 px-3 py-1.5 font-medium text-blue-800 hover:bg-slate-50"><UserPen size={15} /></button></td>
-                                        <td className="px-4 py-4"><button onClick={() => { setSelectedIds([officer.id]); setError(""); setPendingArchive(true); }} disabled={busy} className={`inline-flex items-center gap-1.5 rounded-md ${archived ? "bg-emerald-900" : "bg-red-700"} px-3 py-1.5 font-medium text-white disabled:opacity-50`}>{ archived ? <ArchiveRestore size={14} /> : <Archive size={14} /> }</button></td>
-                                    </span>
-
+                                    <td className="px-4 py-4" onClick={(event) => event.stopPropagation()}>
+                                        <div className="flex gap-2">
+                                            <button aria-label={`Edit ${officer.username}`} onClick={() => openEdit(officer)} className="inline-flex items-center gap-1.5 rounded-md border border-slate-300 px-3 py-1.5 font-medium text-blue-800 hover:bg-slate-50"><UserPen size={15} /></button>
+                                            <button aria-label={`${archived ? "Restore" : "Archive"} ${officer.username}`} onClick={() => { setSelectedIds([officer.id]); setError(""); setPendingArchive(true); }} disabled={busy} className={`inline-flex items-center gap-1.5 rounded-md ${archived ? "bg-emerald-900" : "bg-red-700"} px-3 py-1.5 font-medium text-white disabled:opacity-50`}>{archived ? <ArchiveRestore size={14} /> : <Archive size={14} />}</button>
+                                        </div>
+                                    </td>
                                 </tr>
                             ))}
                         </ManagementTable>
@@ -164,28 +190,33 @@ export const OfficerManagementPage = () => {
             {showForm && <div className="fixed inset-0 z-60 flex items-center justify-center bg-black/50 p-4" onMouseDown={(event) => { if (event.target === event.currentTarget) setShowForm(false); }}>
                 <section role="dialog" aria-modal="true" aria-labelledby="officer-form-title" className="w-full max-w-xl rounded-2xl bg-white p-6 shadow-xl">
                     <h2 id="officer-form-title" className="text-xl font-bold text-blue-900">{editingOfficer ? "Edit attendance officer" : "Create attendance officer"}</h2>
-                    {(formError || error) && <p role="alert" className="mt-4 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">{formError || error}</p>}
-                    <form onSubmit={(event) => void handleSave(event)} className="mt-5 space-y-4">
+                    {activeError && <p role="alert" className="mt-4 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">{activeError}</p>}
+                    <form noValidate onSubmit={(event) => void handleSave(event)} className="mt-5 space-y-4">
                         <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                             <label className="block text-sm font-medium text-slate-800">First Name
-                                <input required maxLength={100} value={form.firstName} placeholder="First" onChange={(event) => setForm((value) => ({ ...value, firstName: event.target.value }))} className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2.5 font-normal" />
+                                <input maxLength={100} value={form.firstName} placeholder="First" onChange={(event) => updateField("firstName", event.target.value)} className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2.5 font-normal" />
+                                <FieldError message={fieldError("first name")} />
                             </label>
                             <label className="block text-sm font-medium text-slate-800">Middle Name (optional)
-                                <input maxLength={100} value={form.middleName} placeholder="Middle" onChange={(event) => setForm((value) => ({ ...value, middleName: event.target.value }))} className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2.5 font-normal" />
+                                <input maxLength={100} value={form.middleName} placeholder="Middle" onChange={(event) => updateField("middleName", event.target.value)} className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2.5 font-normal" />
                             </label>
                             <label className="block text-sm font-medium text-slate-800">Last Name
-                                <input required={!editingOfficer} maxLength={100} value={form.lastName} placeholder="Last" onChange={(event) => setForm((value) => ({ ...value, lastName: event.target.value }))} className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2.5 font-normal" />
+                                <input maxLength={100} value={form.lastName} placeholder="Last" onChange={(event) => updateField("lastName", event.target.value)} className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2.5 font-normal" />
+                                <FieldError message={fieldError("last name")} />
                             </label>
                         </div>
                         <p className="text-xs text-slate-500">Saved as: {joinName(form) || "-"}</p>
                         <label className="block text-sm font-medium text-slate-800">Email
-                            <input required type="email" value={form.email} placeholder="john.doe@example.com" onChange={(event) => setForm((value) => ({ ...value, email: event.target.value }))} className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2.5 font-normal" />
+                            <input type="email" value={form.email} placeholder="john.doe@example.com" onChange={(event) => updateField("email", event.target.value.replace(/\s/g, ""))} className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2.5 font-normal" />
+                            <FieldError message={fieldError("email")} />
                         </label>
                         <label className="block text-sm font-medium text-slate-800">Employee ID
-                            <input required maxLength={16} placeholder="ICPSMB-2025-0000" value={form.employeeId} onChange={(event) => setForm((value) => ({ ...value, employeeId: event.target.value.toUpperCase() }))} className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2.5 font-normal" />
+                            <input maxLength={16} placeholder="ICPSMB-2025-0000" value={form.employeeId} onChange={(event) => updateField("employeeId", event.target.value.replace(/\s/g, "").toUpperCase())} className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2.5 font-normal" />
+                            <FieldError message={fieldError("employee id")} />
                         </label>
                         <label className="block text-sm font-medium text-slate-800">{editingOfficer ? "New password (optional)" : "Password"}
-                            <input required={!editingOfficer} minLength={6} type="password" placeholder="Password" autoComplete="new-password" value={form.password} onChange={(event) => setForm((value) => ({ ...value, password: event.target.value }))} className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2.5 font-normal" />
+                            <input type="password" placeholder="Password" autoComplete="new-password" value={form.password} onChange={(event) => updateField("password", event.target.value)} className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2.5 font-normal" />
+                            <FieldError message={fieldError("password")} />
                         </label>
                         <div className="flex justify-end gap-3 pt-2">
                             <button type="button" onClick={() => setShowForm(false)} disabled={busy} className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700">Cancel</button>
@@ -194,7 +225,7 @@ export const OfficerManagementPage = () => {
                     </form>
                 </section>
             </div>}
-            
+
             {pendingArchive && <OfficerBulkActionCard count={selectedIds.length} archived={archived} busy={busy} error={error} onClose={() => setPendingArchive(false)} onConfirm={() => void confirmArchive()} />}
         </div>
     );

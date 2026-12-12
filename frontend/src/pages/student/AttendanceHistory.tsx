@@ -226,7 +226,7 @@ export const AttendanceHistoryPage = () => {
                             {months.length === 0 ? (
                                 <tr><td colSpan={4} className="px-5 py-10 text-center text-sm text-slate-500">No records found.</td></tr>
                             ) : months.map((item) => (
-                                <tr key={`${item.year}-${item.month}`} className="hover:bg-slate-50">
+                                <tr onClick={() => setSelectedPeriod({ year: item.year, month: item.month })} key={`${item.year}-${item.month}`} className="hover:bg-slate-50">
                                     <td className="px-5 py-4 font-semibold text-slate-900">{monthLabel(item)}</td>
                                     <td className="px-5 py-4 text-slate-700">{item.eventIds.size}</td>
                                     <td className="px-5 py-4 text-slate-700">{item.attendanceCount}</td>

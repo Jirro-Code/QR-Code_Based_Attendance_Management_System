@@ -69,6 +69,11 @@ const RegistrationFormPage = ({ kind }: { kind: RegistrationKind }) => {
     const [pendingProfilePicture, setPendingProfilePicture] = useState<File | null>(null);
     const [hiddenPasswords, setHiddenPasswords] = useState({ password: true, confirmPassword: true });
 
+
+    const handleNoSpaceChange = (field: RegistrationTextField) =>
+    (event: React.ChangeEvent<HTMLInputElement>) =>
+        updateForm(field, event.target.value.replace(/\s/g, ""));
+
     useEffect(() => () => {
         if (previewUrls.profilePicture) URL.revokeObjectURL(previewUrls.profilePicture);
     }, [previewUrls.profilePicture]);
@@ -354,8 +359,8 @@ const RegistrationFormPage = ({ kind }: { kind: RegistrationKind }) => {
                                         type="text"
                                         placeholder="2025-0000-ICP"
                                         name="studentId"
-                                        value={form.studentId}
-                                        onChange={handleTextChange("studentId")}
+                                        value={form.studentId.trim()}
+                                        onChange={handleNoSpaceChange("studentId")}
                                         error={fieldError("student ID")}
                                     />
                                     <Input
@@ -397,8 +402,8 @@ const RegistrationFormPage = ({ kind }: { kind: RegistrationKind }) => {
                                     type="text"
                                     placeholder="Employee Number"
                                     name="employeeId"
-                                    value={form.employeeId}
-                                    onChange={handleTextChange("employeeId")}
+                                    value={form.employeeId.trim()}
+                                    onChange={handleNoSpaceChange("employeeId")}
                                     error={fieldError("employee", "employee ID")}
                                 />
                             )}

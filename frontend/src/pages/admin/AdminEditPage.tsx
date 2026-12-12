@@ -36,6 +36,9 @@ export const AdminEditPage = () => {
     const [lockSeconds, setLockSeconds] = useState(0);
     const [notify, setNotify] = useState(!!location.state?.notify);
 
+    const fieldError = (...labels: string[]) =>
+        labels.some((label) => error.toLowerCase().includes(label.toLowerCase())) ? error : undefined;
+
     useEffect(() => {
         window.scrollTo({ top: 0, left: 0 });
         const loadAdmin = async () => {
@@ -106,14 +109,17 @@ export const AdminEditPage = () => {
         event.preventDefault();
         setError("");
 
-        const fullName = joinName({ firstName, middleName, lastName });
+        const cleanFirst = firstName.trim();
+        const cleanMiddle = middleName.trim();
+        const cleanLast = lastName.trim();
+        const fullName = joinName({ firstName: cleanFirst, middleName: cleanMiddle, lastName: cleanLast });
 
         if (fullName !== (admin.username ?? "")) {
-            if (!firstName.trim()) {
+            if (!cleanFirst) {
                 setError("First name is required.");
                 return;
             }
-            if (!lastName.trim()) {
+            if (!cleanLast) {
                 setError("Last name is required.");
                 return;
             }
@@ -132,7 +138,7 @@ export const AdminEditPage = () => {
             return;
         }
         if (password && password.length < 6) {
-            setError("Password must be at least 6 characters long.");
+            setError("New password must be at least 6 characters long.");
             return;
         }
         if (password !== confirmPassword) {
@@ -148,15 +154,15 @@ export const AdminEditPage = () => {
 
             const response = await updateUser(admin.id!, {
                 username: fullName,
-                firstName: firstName.trim(),
-                middleName: middleName.trim() || "",
-                lastName: lastName.trim(),
+                firstName: cleanFirst,
+                middleName: cleanMiddle,
+                lastName: cleanLast,
                 employeeId: normalizedEmployeeId || null,
-                email,
+                email: email.trim(),
                 profilePicture,
             });
             setAdmin(response.user);
-            setMiddleName(toMiddleInitials(middleName));
+            setMiddleName(toMiddleInitials(cleanMiddle));
             setPassword("");
             setConfirmPassword("");
             setCurrentPassword("");
@@ -178,6 +184,8 @@ export const AdminEditPage = () => {
         setHiddenFields((fields) => ({ ...fields, [field]: !fields[field] }));
     };
 
+    const clearError = () => setError("");
+
     return (
         <div className="min-h-screen bg-slate-100 flex flex-col">
             <Navbar dashPath="/admin-dashboard" profilePath="/admin-profile" />
@@ -186,12 +194,18 @@ export const AdminEditPage = () => {
                     <ArrowLeft size={17} /> Admin profile
                 </button>
                 <form className="flex flex-col gap-2" onSubmit={handleSubmit}>
-                    {lockSeconds > 0 && <div className="text-red-700" role="alert">Password changes are locked. Try again in {Math.floor(lockSeconds / 60)}:{String(lockSeconds % 60).padStart(2, "0")}.</div>}
-                    {error && lockSeconds === 0 && <div className="text-red-700 px-2" role="alert">{error}</div>}
+                    {lockSeconds > 0 && (
+                        <p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">
+                            Password changes are locked. Try again in {Math.floor(lockSeconds / 60)}:{String(lockSeconds % 60).padStart(2, "0")}.
+                        </p>
+                    )}
+                    {error && lockSeconds === 0 && (
+                        <p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">{error}</p>
+                    )}
 
                     <div>
                         <label className="block text-sm font-medium text-gray-700" htmlFor="profilePicture">Profile Picture:</label>
-                        
+
                         <input
                             ref={fileInputRef}
                             className="hidden"
@@ -214,26 +228,26 @@ export const AdminEditPage = () => {
                     </div>
 
                     <div className="grid grid-cols-1 gap-x-4 gap-y-2 sm:grid-cols-3">
-                        <Input label="First Name" id="adminFirstName" type="text" placeholder="First Name" name="firstName" value={firstName} onChange={(event) => setFirstName(event.target.value)} error={error?.includes("First name") ? error : undefined} />
-                        <Input label="Middle Name (optional)" id="adminMiddleName" type="text" placeholder="Middle Name" name="middleName" value={middleName} onChange={(event) => setMiddleName(event.target.value)} isRequired={false} />
-                        <Input label="Last Name" id="adminLastName" type="text" placeholder="Last Name" name="lastName" value={lastName} onChange={(event) => setLastName(event.target.value)} error={error?.includes("Last name") ? error : undefined} />
+                        <Input label="First Name" id="adminFirstName" type="text" placeholder="First Name" name="firstName" value={firstName} onChange={(event) => { clearError(); setFirstName(event.target.value); }} error={fieldError("first name")} />
+                        <Input label="Middle Name (optional)" id="adminMiddleName" type="text" placeholder="Middle Name" name="middleName" value={middleName} onChange={(event) => { clearError(); setMiddleName(event.target.value); }} isRequired={false} />
+                        <Input label="Last Name" id="adminLastName" type="text" placeholder="Last Name" name="lastName" value={lastName} onChange={(event) => { clearError(); setLastName(event.target.value); }} error={fieldError("last name")} />
                     </div>
                     <div>
                         <p className="mb-2 text-xs text-gray-500">Saved as: {joinName({ firstName, middleName, lastName }) || "-"}</p>
-                        <Input label="Employee ID" id="adminEmployeeId" type="text" placeholder="ICPSMB-2025-0000" name="employeeId" value={employeeId} onChange={(event) => setEmployeeId(event.target.value.toUpperCase())} isRequired={true} error={error?.includes("Employee ID") ? error : undefined} />
+                        <Input label="Employee ID" id="adminEmployeeId" type="text" placeholder="ICPSMB-2025-0000" name="employeeId" value={employeeId} onChange={(event) => { clearError(); setEmployeeId(event.target.value.replace(/\s/g, "").toUpperCase()); }} isRequired={true} error={fieldError("employee id")} />
                     </div>
-                    <Input label="Email" id="adminEmail" type="email" placeholder="Email" name="email" value={email} onChange={(event) => setEmail(event.target.value)} error={error?.includes("email") ? error : undefined} />
+                    <Input label="Email" id="adminEmail" type="email" placeholder="Email" name="email" value={email} onChange={(event) => { clearError(); setEmail(event.target.value.replace(/\s/g, "")); }} error={fieldError("email")} />
                     <div className="relative">
-                        <Input label="Old Password" id="currentPassword" type={hiddenFields.current ? "password" : "text"} placeholder="Old Password" name="currentPassword" value={currentPassword} onChange={(event) => setCurrentPassword(event.target.value)} isRequired={false} error={error?.includes("Current password") ? error : undefined} />
-                        <button type="button" onClick={() => toggleField("current")} className="absolute right-3 top-9 text-gray-500 bg-none">{hiddenFields.current ? <EyeOff size={20} /> : <Eye size={20} />}</button>
-                    </div>
-                    <div className="relative">
-                        <Input label="New Password" id="newPassword" type={hiddenFields.password ? "password" : "text"} placeholder="New Password" name="password" value={password} onChange={(event) => setPassword(event.target.value)} isRequired={false} error={error?.includes("Passwords") || error?.includes("Password") ? error : undefined}/>
-                        <button type="button" onClick={() => toggleField("password")} className="absolute right-3 top-9 text-gray-500 bg-none">{hiddenFields.password ? <EyeOff size={20} /> : <Eye size={20} />}</button>
+                        <Input label="Old Password" id="currentPassword" type={hiddenFields.current ? "password" : "text"} placeholder="Old Password" name="currentPassword" value={currentPassword} onChange={(event) => { clearError(); setCurrentPassword(event.target.value); }} isRequired={false} error={fieldError("old password", "current password")} />
+                        <button type="button" aria-label={hiddenFields.current ? "Show old password" : "Hide old password"} onClick={() => toggleField("current")} className="absolute right-3 top-9 text-gray-500 bg-none">{hiddenFields.current ? <EyeOff size={20} /> : <Eye size={20} />}</button>
                     </div>
                     <div className="relative">
-                        <Input label="Confirm New Password" id="confirmPassword" type={hiddenFields.confirm ? "password" : "text"} placeholder="Confirm New Password" name="confirmPassword" value={confirmPassword} onChange={(event) => setConfirmPassword(event.target.value)} isRequired={false} error={error?.includes("Passwords") || error?.includes("Password") ? error : undefined}/>
-                        <button type="button" onClick={() => toggleField("confirm")} className="absolute right-3 top-9 text-gray-500 bg-none">{hiddenFields.confirm ? <EyeOff size={20} /> : <Eye size={20} />}</button>
+                        <Input label="New Password" id="newPassword" type={hiddenFields.password ? "password" : "text"} placeholder="New Password" name="password" value={password} onChange={(event) => { clearError(); setPassword(event.target.value); }} isRequired={false} error={fieldError("new password", "at least 6")} />
+                        <button type="button" aria-label={hiddenFields.password ? "Show new password" : "Hide new password"} onClick={() => toggleField("password")} className="absolute right-3 top-9 text-gray-500 bg-none">{hiddenFields.password ? <EyeOff size={20} /> : <Eye size={20} />}</button>
+                    </div>
+                    <div className="relative">
+                        <Input label="Confirm New Password" id="confirmPassword" type={hiddenFields.confirm ? "password" : "text"} placeholder="Confirm New Password" name="confirmPassword" value={confirmPassword} onChange={(event) => { clearError(); setConfirmPassword(event.target.value); }} isRequired={false} error={fieldError("do not match")} />
+                        <button type="button" aria-label={hiddenFields.confirm ? "Show confirmation password" : "Hide confirmation password"} onClick={() => toggleField("confirm")} className="absolute right-3 top-9 text-gray-500 bg-none">{hiddenFields.confirm ? <EyeOff size={20} /> : <Eye size={20} />}</button>
                     </div>
                     <p className="text-sm text-gray-500">Forgot your password? <button type="button" onClick={() => navigate("/forgot-password", { state: { isAdmin: true, fromProfile: true, email } })} className="text-blue-600 hover:underline">Click here</button></p>
 
