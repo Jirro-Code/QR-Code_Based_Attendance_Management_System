@@ -352,7 +352,7 @@ export const ManageEvents = () => {
                                 minWidth="min-w-[600px]"
                             >
                                 {months.length === 0 ? <tr><td colSpan={3} className="px-4 py-10 text-center text-sm text-slate-500">No records found.</td></tr> : months.map((month) => (
-                                    <tr key={`${month.year}-${month.month}`} className="align-middle hover:bg-slate-100">
+                                    <tr onClick={() => void selectMonth(month)} key={`${month.year}-${month.month}`} className="align-middle hover:bg-slate-100">
                                         <td className="px-4 py-4 font-semibold text-slate-900">{monthName(month.month, month.year)}</td>
                                         <td className="px-4 py-4 text-slate-700">{month.eventCount} event{month.eventCount === 1 ? "" : "s"}</td>
                                         <td className="px-4 py-4">
@@ -427,7 +427,7 @@ export const ManageEvents = () => {
                                                         {formatEventDate(event.eventDate)}{" "}
                                                         <span className="whitespace-nowrap text-slate-500">
                                                             {formatPhtTime(event.eventStartTime)}
-                                                            {event.eventEndTime ? `–${formatPhtTime(event.eventEndTime)} PHT` : ""}
+                                                            {event.eventEndTime ? `–${formatPhtTime(event.eventEndTime)}` : ""}
                                                         </span>
                                                         <span className={`ml-2 inline-flex rounded-full px-2 py-0.5 text-xs font-medium ${getEventStatus(event, now) === "Ongoing" ? "bg-emerald-100 text-emerald-800" : getEventStatus(event, now) === "Upcoming" ? "bg-blue-100 text-blue-800" : "bg-slate-100 text-slate-700"}`}>{event.endedAt ? "Completed early" : getEventStatus(event, now)}</span>
                                                     </td>

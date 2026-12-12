@@ -187,11 +187,11 @@ const RegistrationFormPage = ({ kind }: { kind: RegistrationKind }) => {
                 return;
             }
         }
-        if (!isStudent && !/^ICPSMB-\d{4}-\d{4}$/.test(form.employeeId)) {
+        if (!isStudent && !/^ICPSMB-\d{4}-\d{4}$/.test(form.employeeId.trim())) {
             setError("Employee ID must use the format ICPSMB-2025-0000.");
             return;
         }
-        if (isStudent && !/^\d{4}-\d{4}-ICP$/.test(form.studentId)) {
+        if (isStudent && !/^\d{4}-\d{4}-ICP$/.test(form.studentId.trim())) {
             setError("Student ID must use the format 2025-0000-ICP.");
             return;
         }
