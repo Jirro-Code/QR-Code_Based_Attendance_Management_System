@@ -174,3 +174,68 @@ export const sendOfficerAccountCreatedEmail = async (
 
     return transporter.sendMail({ from: env.SMTP_FROM, to: email, subject, text, html });
 };
+
+const formatEventDate = (eventDate: string | Date) => {
+    const date = typeof eventDate === "string" ? new Date(`${eventDate.slice(0, 10)}T00:00:00Z`) : eventDate;
+    return date.toLocaleDateString("en-PH", {
+        weekday: "long",
+        year: "numeric",
+        month: "long",
+        day: "numeric",
+        timeZone: "UTC",
+    });
+};
+
+const formatEventTime = (time: string) => {
+    const [hours = "0", minutes = "00"] = time.split(":");
+    const h = Number(hours);
+    return `${h % 12 || 12}:${minutes.padStart(2, "0")} ${h >= 12 ? "PM" : "AM"}`;
+};
+
+export const sendOfficerEventAssignedEmail = async (
+    email: string,
+    officerName: string,
+    event: { eventName: string; eventDate: string | Date; eventStartTime: string | null; eventEndTime: string | null },
+) => {
+    const dateText = formatEventDate(event.eventDate);
+    const timeText = event.eventStartTime && event.eventEndTime
+        ? `${formatEventTime(event.eventStartTime)} - ${formatEventTime(event.eventEndTime)}`
+        : event.eventStartTime
+            ? `Starts at ${formatEventTime(event.eventStartTime)}`
+            : "To be announced";
+    const subject = `AttendScan: New Event Assigned - ${event.eventName}`;
+    const text = [
+        `Hello ${officerName},`,
+        "You have been assigned as an Attendance Officer for a new event.",
+        `Event: ${event.eventName}`,
+        `Date: ${dateText}`,
+        `Time: ${timeText}`,
+        "Please log in at https://www.attendscan.app/officer-login to view the event.",
+    ].join("\n\n");
+    const html = `
+        <h2>New Event Assigned</h2>
+        <p>Hello ${escapeHtml(officerName)},</p>
+        <p>You have been assigned as an Attendance Officer for a new event.</p>
+        <ul>
+            <li><strong>Event:</strong> ${escapeHtml(event.eventName)}</li>
+            <li><strong>Date:</strong> ${escapeHtml(dateText)}</li>
+            <li><strong>Time:</strong> ${escapeHtml(timeText)}</li>
+        </ul>
+        <p>Log in at <a href="https://www.attendscan.app/officer-login">https://www.attendscan.app/officer-login</a> to view the event.</p>
+    `;
+
+    if (env.RESEND_API_KEY) {
+        const response = await fetch("https://api.resend.com/emails", {
+            method: "POST",
+            headers: {
+                Authorization: `Bearer ${env.RESEND_API_KEY}`,
+                "Content-Type": "application/json",
+            },
+            body: JSON.stringify({ from: env.RESEND_FROM ?? env.SMTP_FROM, to: [email], subject, text, html }),
+        });
+        if (!response.ok) throw new Error(`Resend email delivery failed with status ${response.status}.`);
+        return { accepted: [email], rejected: [] as string[] };
+    }
+
+    return transporter.sendMail({ from: env.SMTP_FROM, to: email, subject, text, html });
+};

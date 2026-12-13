@@ -812,6 +812,8 @@ export const approveApplication = async (req: AuthenticatedRequest, res: Respons
             if (await hasAccountEmailConflict(tx, application.email)) duplicateFields.push("email");
             if (duplicateFields.length) throw new DuplicateAccountError(duplicateFields);
 
+            const password = application.password;
+
             const hashedPassword = await toStoredPassword(application.password);
 
             const [created] = await tx.insert(users).values({
@@ -832,7 +834,7 @@ export const approveApplication = async (req: AuthenticatedRequest, res: Respons
                 role: users.role,
             });
 
-            await sendAccountApprovedEmail("admin", application.email, application.username, application.employeeId, application.password).catch((error) => {
+            await sendAccountApprovedEmail("admin", application.email, application.username, application.employeeId, password).catch((error) => {
                 console.error("Error sending account approved email:", error);
             });
 

@@ -15,7 +15,7 @@ import ms from "ms";
 import { z } from "zod";
 import { generateProfilePictureSASUrl } from "../services/azureBlob.ts";
 import { io } from "../index.ts";
-import { sendOfficerAccountCreatedEmail } from "../services/email.ts";
+import { sendOfficerAccountCreatedEmail, sendOfficerEventAssignedEmail } from "../services/email.ts";
 import { isStrandAllowedForEvent } from "../services/eventSpecification.ts";
 
 const isProduction = process.env.NODE_ENV === "production";
@@ -398,8 +398,9 @@ export const updateEventOfficerAssignments = async (req: AuthenticatedRequest, r
             return res.status(400).json({ message: "All assigned officers must be active accounts." });
         }
 
-        await db.transaction(async (tx) => {
+        const { eventSchedule, newOfficerIds } = await db.transaction(async (tx) => {
             const [eventSchedule] = await tx.select({
+                eventName: events.eventName,
                 eventDate: events.eventDate,
                 eventStartTime: events.eventStartTime,
                 eventEndTime: events.eventEndTime,
@@ -418,6 +419,7 @@ export const updateEventOfficerAssignments = async (req: AuthenticatedRequest, r
                         .where(eq(eventAttendanceOfficers.id, assignment.id));
                 }
             }
+            const newOfficerIds: string[] = [];
             for (const officerId of officerIds) {
                 if (currentlyAssigned.has(officerId)) continue;
                 await tx.insert(eventAttendanceOfficers).values({
@@ -428,8 +430,30 @@ export const updateEventOfficerAssignments = async (req: AuthenticatedRequest, r
                     assignedAt: now,
                     removedAt: null,
                 });
+                newOfficerIds.push(officerId);
             }
+            return { eventSchedule, newOfficerIds };
         });
+
+        if (newOfficerIds.length) {
+            const newOfficers = await db.select({
+                id: attendanceOfficers.id,
+                username: attendanceOfficers.username,
+                email: attendanceOfficers.email,
+            }).from(attendanceOfficers).where(inArray(attendanceOfficers.id, newOfficerIds));
+
+            const results = await Promise.allSettled(
+                newOfficers.map((officer) =>
+                    sendOfficerEventAssignedEmail(officer.email, officer.username, eventSchedule),
+                ),
+            );
+            results.forEach((result, index) => {
+                if (result.status === "rejected") {
+                    console.error(`Unable to send event assignment email to officer ${newOfficers[index]!.id}:`, result.reason);
+                }
+            });
+        }
+
         return getEventOfficerAssignments(req, res);
     } catch (error) {
         if (error instanceof OfficerAvailabilityConflictError) {
