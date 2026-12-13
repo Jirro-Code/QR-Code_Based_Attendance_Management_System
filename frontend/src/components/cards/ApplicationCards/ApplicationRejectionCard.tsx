@@ -78,7 +78,7 @@ export const ApplicationRejectionCard = ({
                     <button
                         type="submit"
                         disabled={isSubmitting || !reason.trim() || reason.trim().length > 2000}
-                        className="w-40 rounded bg-blue-900 px-3 py-1.5 font-bold text-white hover:bg-blue-800 disabled:cursor-not-allowed disabled:bg-gray-500"
+                        className="w-40 rounded bg-red-800 px-3 py-1.5 font-bold text-white hover:bg-red-700 disabled:cursor-not-allowed disabled:bg-gray-500"
                     >
                         {isSubmitting ? "Rejecting..." : "Confirm Rejection"}
                     </button>
