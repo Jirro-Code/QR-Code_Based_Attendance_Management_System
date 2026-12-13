@@ -37,7 +37,7 @@ export const AttendanceFilterOptions = ({ onClose, selectedStrands, selectedSect
             <section role="dialog" aria-modal="true" aria-labelledby="attendance-filter-title" onClick={(event) => event.stopPropagation()} className="max-h-[85vh] w-full max-w-xl overflow-y-auto rounded-2xl border border-slate-200 bg-white p-5 shadow-2xl">
                 <div className="flex items-start justify-between gap-4">
                     <div>
-                        <h2 id="attendance-filter-title" className="text-lg font-bold text-slate-950">Attendance filters</h2>
+                        <h2 id="attendance-filter-title" className="text-lg font-bold text-blue-900">Attendance filters</h2>
                         <p className="mt-1 text-sm text-slate-600">Choose any combination of strands and their sections.</p>
                     </div>
                     <button type="button" onClick={onClose} aria-label="Close filters" className="rounded-md px-2 py-1 text-slate-500 hover:bg-slate-100">×</button>
@@ -74,7 +74,7 @@ export const AttendanceFilterOptions = ({ onClose, selectedStrands, selectedSect
                     <button type="button" onClick={clear} className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50">Clear filters</button>
                     <div className="flex gap-2">
                         <button type="button" onClick={onClose} className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50">Cancel</button>
-                        <button type="button" onClick={() => { onApply(draftStrands, draftSections); onClose(); }} className="rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white hover:bg-slate-800">Apply filters</button>
+                        <button type="button" onClick={() => { onApply(draftStrands, draftSections); onClose(); }} className="rounded-lg bg-blue-900 px-4 py-2 text-sm font-semibold text-white hover:bg-slate-800">Apply filters</button>
                     </div>
                 </div>
             </section>
