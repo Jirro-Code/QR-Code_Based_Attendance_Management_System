@@ -740,7 +740,7 @@ export const approveApplication = async (req: AuthenticatedRequest, res: Respons
     if (!reviewerId) return res.status(401).json({ message: "Authentication is required." });
 
     try {
-        const account = await db.transaction(async (tx) => {
+        const { account, approvalEmail } = await db.transaction(async (tx) => {
             if (type === "student") {
                 await tx.execute(sql`select id from student_applications where id = ${id} for update`);
 
@@ -784,17 +784,21 @@ export const approveApplication = async (req: AuthenticatedRequest, res: Respons
                     role: users.role,
                 });
 
-                await sendAccountApprovedEmail("student", application.email, application.username, application.studentId, application.password).catch((error) => {
-                    console.error("Error sending account approved email:", error);
-                });
-
                 await tx.update(studentApplications).set({
                     status: "approved",
                     reviewedBy: reviewerId,
                     reviewedAt: new Date(),
                 }).where(eq(studentApplications.id, application.id));
 
-                return created;
+                return {
+                    account: created,
+                    approvalEmail: {
+                        role: "student" as const,
+                        email: application.email,
+                        name: application.username,
+                        loginId: application.studentId,
+                    },
+                };
             }
 
             await tx.execute(sql`select id from admin_applications where id = ${id} for update`);
@@ -811,8 +815,6 @@ export const approveApplication = async (req: AuthenticatedRequest, res: Respons
             const duplicateFields: string[] = [];
             if (await hasAccountEmailConflict(tx, application.email)) duplicateFields.push("email");
             if (duplicateFields.length) throw new DuplicateAccountError(duplicateFields);
-
-            const password = application.password;
 
             const hashedPassword = await toStoredPassword(application.password);
 
@@ -834,17 +836,30 @@ export const approveApplication = async (req: AuthenticatedRequest, res: Respons
                 role: users.role,
             });
 
-            await sendAccountApprovedEmail("admin", application.email, application.username, application.employeeId, password).catch((error) => {
-                console.error("Error sending account approved email:", error);
-            });
-
             await tx.update(adminApplications).set({
                 status: "approved",
                 reviewedBy: reviewerId,
                 reviewedAt: new Date(),
             }).where(eq(adminApplications.id, application.id));
 
-            return created;
+            return {
+                account: created,
+                approvalEmail: {
+                    role: "admin" as const,
+                    email: application.email,
+                    name: application.username,
+                    loginId: application.employeeId,
+                },
+            };
+        });
+
+        await sendAccountApprovedEmail(
+            approvalEmail.role,
+            approvalEmail.email,
+            approvalEmail.name,
+            approvalEmail.loginId,
+        ).catch((error) => {
+            console.error("Error sending account approved email:", error);
         });
 
         return res.json({ message: "Application approved and account created.", user: account });

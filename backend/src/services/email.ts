@@ -11,6 +11,49 @@ const transporter = nodemailer.createTransport({
     },
 });
 
+type MailPayload = { to: string; subject: string; text: string; html: string };
+
+const sendViaResend = async ({ to, subject, text, html }: MailPayload) => {
+    const response = await fetch("https://api.resend.com/emails", {
+        method: "POST",
+        headers: {
+            Authorization: `Bearer ${env.RESEND_API_KEY}`,
+            "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+            from: env.RESEND_FROM ?? env.SMTP_FROM,
+            to: [to],
+            subject,
+            text,
+            html,
+        }),
+    });
+    if (!response.ok) {
+        const body = await response.text().catch(() => "");
+        throw new Error(`Resend email delivery failed with status ${response.status}: ${body}`);
+    }
+};
+
+// Tries Resend first (if configured), then falls back to SMTP.
+const deliverEmail = async (payload: MailPayload) => {
+    if (env.RESEND_API_KEY) {
+        try {
+            await sendViaResend(payload);
+            return { accepted: [payload.to], rejected: [] as string[] };
+        } catch (error) {
+            console.error("Resend delivery failed, falling back to SMTP:", error);
+        }
+    }
+
+    const info = await transporter.sendMail({ from: env.SMTP_FROM, ...payload });
+    const toAddress = (recipient: string | { address: string }) =>
+        typeof recipient === "string" ? recipient : recipient.address;
+    return {
+        accepted: (info.accepted as Array<string | { address: string }>).map(toAddress),
+        rejected: (info.rejected as Array<string | { address: string }>).map(toAddress),
+    };
+};
+
 export const sendPasswordResetOTP = async (email: string, otp: string) => {
     return await transporter.sendMail({
         from: env.SMTP_FROM,
@@ -31,22 +74,22 @@ export const sendPasswordResetOTP = async (email: string, otp: string) => {
     });
 };
 
-export const sendAccountApprovedEmail = async (role: "student" | "admin", email: string, name: string, ID: string, password: string) => {
+export const sendAccountApprovedEmail = async (role: "student" | "admin", email: string, name: string, ID: string) => {
+    const idLabel = role === "student" ? "Student ID" : "Employee ID";
     return await transporter.sendMail({
         from: env.SMTP_FROM,
         to: email,
         subject: "AttendScan Account Approved",
-        text: `Hello ${name},\n\nYour AttendScan account has been approved. You can now log in with your ${role === "student" ? "Student ID" : "Employee ID"} (${ID}) and the password you chose when you applied.`,
+        text: `Hello ${name},\n\nYour AttendScan account has been approved. You can now log in with your ${idLabel} (${ID}) and the password you chose when you applied.\n\nLog in at https://www.attendscan.app/${role === "student" ? "student" : "admin"}-login`,
         html: `
             <h2>AttendScan Account Approved</h2>
-            <p>Hello ${name},</p>
-            <p>Your AttendScan account has been approved. </p>
-            <p>Log in with your ID and your password.</p>
+            <p>Hello ${escapeHtml(name)},</p>
+            <p>Your AttendScan account has been approved.</p>
+            <p>Log in with your ${idLabel} and the password you chose when you applied.</p>
             <ul>
-                <li><strong>${role === "student" ? "Student ID" : "Employee ID"}:</strong> ${ID}</li>
-                <li><strong>Password:</strong> ${password}</li>
+                <li><strong>${idLabel}:</strong> ${escapeHtml(ID)}</li>
             </ul>
-            <p>Please log in at https:www.attendscan.app/${role === "student" ? "student" : "admin"}-login</p>
+            <p>Please log in at <a href="https://www.attendscan.app/${role === "student" ? "student" : "admin"}-login">https://www.attendscan.app/${role === "student" ? "student" : "admin"}-login</a></p>
         `,
     });
 };
@@ -98,34 +141,7 @@ export const sendApplicationRejectionEmail = async (
         If you need help, contact your school administrator.</p>
     `;
 
-    if (env.RESEND_API_KEY) {
-        const response = await fetch("https://api.resend.com/emails", {
-            method: "POST",
-            headers: {
-                Authorization: `Bearer ${env.RESEND_API_KEY}`,
-                "Content-Type": "application/json",
-            },
-            body: JSON.stringify({
-                from: env.RESEND_FROM ?? env.SMTP_FROM,
-                to: [email],
-                subject,
-                text,
-                html,
-            }),
-        });
-        if (!response.ok) {
-            throw new Error(`Resend email delivery failed with status ${response.status}.`);
-        }
-        return { accepted: [email], rejected: [] as string[] };
-    }
-
-    return transporter.sendMail({
-        from: env.SMTP_FROM,
-        to: email,
-        subject,
-        text,
-        html,
-    });
+    return deliverEmail({ to: email, subject, text, html });
 };
 
 export const sendOfficerAccountCreatedEmail = async (
@@ -153,26 +169,7 @@ export const sendOfficerAccountCreatedEmail = async (
         <p>Please log in at https://www.attendscan.app/officer-login</p>
     `;
 
-    if (env.RESEND_API_KEY) {
-        const response = await fetch("https://api.resend.com/emails", {
-            method: "POST",
-            headers: {
-                Authorization: `Bearer ${env.RESEND_API_KEY}`,
-                "Content-Type": "application/json",
-            },
-            body: JSON.stringify({
-                from: env.RESEND_FROM ?? env.SMTP_FROM,
-                to: [email],
-                subject,
-                text,
-                html,
-            }),
-        });
-        if (!response.ok) throw new Error(`Resend email delivery failed with status ${response.status}.`);
-        return { accepted: [email], rejected: [] as string[] };
-    }
-
-    return transporter.sendMail({ from: env.SMTP_FROM, to: email, subject, text, html });
+    return deliverEmail({ to: email, subject, text, html });
 };
 
 const formatEventDate = (eventDate: string | Date) => {
@@ -224,18 +221,5 @@ export const sendOfficerEventAssignedEmail = async (
         <p>Log in at <a href="https://www.attendscan.app/officer-login">https://www.attendscan.app/officer-login</a> to view the event.</p>
     `;
 
-    if (env.RESEND_API_KEY) {
-        const response = await fetch("https://api.resend.com/emails", {
-            method: "POST",
-            headers: {
-                Authorization: `Bearer ${env.RESEND_API_KEY}`,
-                "Content-Type": "application/json",
-            },
-            body: JSON.stringify({ from: env.RESEND_FROM ?? env.SMTP_FROM, to: [email], subject, text, html }),
-        });
-        if (!response.ok) throw new Error(`Resend email delivery failed with status ${response.status}.`);
-        return { accepted: [email], rejected: [] as string[] };
-    }
-
-    return transporter.sendMail({ from: env.SMTP_FROM, to: email, subject, text, html });
+    return deliverEmail({ to: email, subject, text, html });
 };
