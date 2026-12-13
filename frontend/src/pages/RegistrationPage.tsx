@@ -282,7 +282,7 @@ const RegistrationFormPage = ({ kind }: { kind: RegistrationKind }) => {
         }
     };
 
-    const title = isStudent ? "Student registration" : "Admin registration";
+    const title = isStudent ? "Student application" : "Admin application";
 
     return (
         <main className="min-h-screen bg-zinc-100 px-4 py-8 text-zinc-950 sm:py-12">

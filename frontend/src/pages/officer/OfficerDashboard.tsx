@@ -105,7 +105,7 @@ export const OfficerDashboard = () => {
 
     return (
         <div className="min-h-screen bg-slate-100">
-            <Navbar dashPath="/officer-dashboard" profilePath="/officer-dashboard" showProfile={false} trailingContent={<li><button onClick={() => void signOut()} className="rounded-lg px-2 py-1.5 text-sm font-semibold text-red-800 hover:bg-red-50 sm:px-3">Sign out</button></li>} />
+            <Navbar dashPath="/officer-dashboard" profilePath="/officer-dashboard" showProfile={false} trailingContent={<li><button onClick={() => void signOut()} className="rounded-lg px-2 py-1.5 text-sm font-semibold text-red-800 hover:bg-red-50 sm:px-3">Log out</button></li>} />
             <main className="mx-auto max-w-7xl px-4 py-8 sm:px-6">
                 <div>
                     <h1 className="text-3xl font-bold tracking-tight text-slate-950">Attendance Officer</h1>
