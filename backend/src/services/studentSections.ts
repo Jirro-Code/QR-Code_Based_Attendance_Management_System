@@ -5,12 +5,12 @@ type UserStrand = z.infer<typeof userStrandSchema>;
 
 const sectionCounts: Record<UserStrand, number> = {
     ICT: 5,
-    HRCTO: 11,
-    GAS: 3,
-    AAD: 2,
-    HUMSS: 9,
-    ABM: 10,
-    STEM: 12,
+    HRCTO: 12,
+    GAS: 1,
+    AAD: 1,
+    HUMSS: 8,
+    ABM: 8,
+    STEM: 14,
 };
 
 export const isValidStudentSection = (strand: UserStrand, section: string) => {
