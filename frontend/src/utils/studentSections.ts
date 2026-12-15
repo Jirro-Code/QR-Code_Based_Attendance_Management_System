@@ -1,11 +1,11 @@
 export const sectionsByStrand = {
     ICT: 5,
-    HRCTO: 11,
-    GAS: 3,
-    AAD: 2,
-    HUMSS: 9,
-    ABM: 10,
-    STEM: 12,
+    HRCTO: 12,
+    GAS: 1,
+    AAD: 1,
+    HUMSS: 8,
+    ABM: 8,
+    STEM: 14,
 } as const;
 
 export type StudentStrand = keyof typeof sectionsByStrand;

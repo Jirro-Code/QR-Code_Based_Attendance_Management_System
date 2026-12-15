@@ -226,7 +226,7 @@ export const OfficerManagementPage = () => {
                 </section>
             </div>}
 
-            {pendingArchive && <OfficerBulkActionCard count={selectedIds.length} archived={archived} busy={busy} error={error} onClose={() => setPendingArchive(false)} onConfirm={() => void confirmArchive()} />}
+            {pendingArchive && <OfficerBulkActionCard count={selectedIds.length} username={selectedIds.length === 1 ? officers.find((o) => o.id === selectedIds[0])?.username : undefined} archived={archived} busy={busy} error={error} onClose={() => setPendingArchive(false)} onConfirm={() => void confirmArchive()} />}
         </div>
     );
 };
